@@ -18,8 +18,6 @@ class QuoteScreen extends StatefulWidget {
 }
 
 class _QuoteScreenState extends State<QuoteScreen> {
-  static const _laminationPerPiece = 0.05;
-
   final _intake = TextEditingController(
     text: 'Bos, nak cetak 200 kad kahwin A6, kertas 300gsm, siap sebelum Khamis ye',
   );
@@ -65,9 +63,15 @@ class _QuoteScreenState extends State<QuoteScreen> {
     final products = context.select<ShopCubit, List<Product>>((c) => c.state.products);
     final cartCount = context.select<ShopCubit, int>((c) => c.state.cart.length);
     final pro = context.select<AppCubit, bool>((c) => c.state.proPlan);
+    if (products.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: Text(context.tr('New quote', 'Sebut harga baru'))),
+        body: const LoadingView(),
+      );
+    }
     final product = products.firstWhere((p) => p.id == _productId, orElse: () => products.first);
     final qty = int.tryParse(_qty.text) ?? 0;
-    final lamCost = _lamination ? qty * _laminationPerPiece : 0.0;
+    final lamCost = _lamination ? qty * kLaminationPerPiece : 0.0;
     final total = qty * product.unitPrice + lamCost;
     final valid = qty > 0;
 
@@ -261,7 +265,7 @@ class _QuoteScreenState extends State<QuoteScreen> {
               const SizedBox(height: 4),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text('Matte lamination (+${rm(_laminationPerPiece)}/pc)'),
+                title: Text('Matte lamination (+${rm(kLaminationPerPiece)}/pc)'),
                 value: _lamination,
                 onChanged: (v) => setState(() => _lamination = v),
               ),
@@ -282,19 +286,19 @@ class _QuoteScreenState extends State<QuoteScreen> {
               Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton(
-                      onPressed: !valid
-                          ? null
-                          : () {
-                              final name = context.read<AppCubit>().state.name;
-                              final o = context.read<ShopCubit>().requestQuote(
-                                title: '${product.name} × $qty',
-                                estimate: total,
-                                customer: name,
-                              );
-                              showSnack(context, 'Quote request #${o.id} sent to Kedai Cetak Maju.');
-                            },
-                      child: Text(context.tr('Request quote', 'Minta sebut harga')),
+                    child: ActionBuilder(
+                      action: () async {
+                        final o = await context.read<ShopCubit>().requestQuote(
+                          productId: product.id,
+                          qty: qty,
+                          lamination: _lamination,
+                        );
+                        if (context.mounted) showSnack(context, 'Quote request #${o.id} sent to Kedai Cetak Maju.');
+                      },
+                      builder: (context, onPressed) => OutlinedButton(
+                        onPressed: valid ? onPressed : null,
+                        child: Text(context.tr('Request quote', 'Minta sebut harga')),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -308,7 +312,14 @@ class _QuoteScreenState extends State<QuoteScreen> {
                                 if (_lamination) 'matte',
                               ].where((s) => s.isNotEmpty).join(' · ');
                               context.read<ShopCubit>().addToCart(
-                                CartItem(name: product.name, spec: spec, qty: qty, unitPrice: total / qty),
+                                CartItem(
+                                  productId: product.id,
+                                  name: product.name,
+                                  spec: spec,
+                                  qty: qty,
+                                  unitPrice: product.unitPrice,
+                                  lamination: _lamination,
+                                ),
                               );
                               showSnack(
                                 context,

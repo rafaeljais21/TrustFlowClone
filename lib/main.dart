@@ -1,49 +1,70 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'config.dart';
+import 'data/repository.dart';
+import 'data/supabase_repository.dart';
 import 'screens/login.dart';
 import 'screens/shell.dart';
 import 'state/app_cubit.dart';
 import 'state/shop_cubit.dart';
 import 'theme.dart';
 
-void main() => runApp(const TrustFlowApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Supabase.initialize(url: supabaseUrl, publishableKey: supabasePublishableKey);
+  final client = Supabase.instance.client;
+  runApp(TrustFlowApp(auth: SupabaseAuthRepository(client), shop: SupabaseShopRepository(client)));
+}
 
 class TrustFlowApp extends StatelessWidget {
-  const TrustFlowApp({super.key});
+  const TrustFlowApp({super.key, required this.auth, required this.shop});
+
+  final AuthRepository auth;
+  final ShopRepository shop;
 
   @override
   Widget build(BuildContext context) {
     return MultiBlocProvider(
       providers: [
-        BlocProvider(create: (_) => AppCubit()),
-        BlocProvider(create: (_) => ShopCubit()),
+        BlocProvider(create: (_) => AppCubit(auth)..restoreSession()),
+        BlocProvider(create: (_) => ShopCubit(shop)),
       ],
-      child: BlocBuilder<AppCubit, AppState>(
-        buildWhen: (a, b) => a.darkMode != b.darkMode || a.largeText != b.largeText,
-        builder: (context, app) => MaterialApp(
-          title: 'TrustFlow',
-          debugShowCheckedModeBanner: false,
-          theme: buildTheme(Brightness.light),
-          darkTheme: buildTheme(Brightness.dark),
-          themeMode: app.darkMode ? ThemeMode.dark : ThemeMode.light,
-          // "Large" text setting scales on top of the phone's own text size.
-          builder: (context, child) {
-            final mq = MediaQuery.of(context);
-            final scale = mq.textScaler.scale(1) * (app.largeText ? 1.2 : 1.0);
-            return MediaQuery(
-              data: mq.copyWith(textScaler: TextScaler.linear(scale)),
-              child: child!,
-            );
-          },
-          home: const RootGate(),
+      // Live data follows the signed-in user: start it at sign-in, drop it
+      // (and the cart) at sign-out.
+      child: BlocListener<AppCubit, AppState>(
+        listenWhen: (a, b) => a.profile?.id != b.profile?.id,
+        listener: (context, app) {
+          final shopCubit = context.read<ShopCubit>();
+          app.loggedIn ? shopCubit.connect() : shopCubit.disconnect();
+        },
+        child: BlocBuilder<AppCubit, AppState>(
+          buildWhen: (a, b) => a.darkMode != b.darkMode || a.largeText != b.largeText,
+          builder: (context, app) => MaterialApp(
+            title: 'TrustFlow',
+            debugShowCheckedModeBanner: false,
+            theme: buildTheme(Brightness.light),
+            darkTheme: buildTheme(Brightness.dark),
+            themeMode: app.darkMode ? ThemeMode.dark : ThemeMode.light,
+            // "Large" text setting scales on top of the phone's own text size.
+            builder: (context, child) {
+              final mq = MediaQuery.of(context);
+              final scale = mq.textScaler.scale(1) * (app.largeText ? 1.2 : 1.0);
+              return MediaQuery(
+                data: mq.copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
+              );
+            },
+            home: const RootGate(),
+          ),
         ),
       ),
     );
   }
 }
 
-/// Splash first, then login or the home screen for the signed-in role.
+/// Splash while the saved session loads, then login or the role's home screen.
 class RootGate extends StatefulWidget {
   const RootGate({super.key});
 
@@ -52,25 +73,27 @@ class RootGate extends StatefulWidget {
 }
 
 class _RootGateState extends State<RootGate> {
-  bool _splash = true;
+  bool _minimumSplashDone = false;
 
   @override
   void initState() {
     super.initState();
     Future<void>.delayed(const Duration(milliseconds: 1200), () {
-      if (mounted) setState(() => _splash = false);
+      if (mounted) setState(() => _minimumSplashDone = true);
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_splash) return const SplashScreen();
     return BlocBuilder<AppCubit, AppState>(
-      buildWhen: (a, b) => a.loggedIn != b.loggedIn || a.role != b.role,
-      builder: (context, app) => AnimatedSwitcher(
-        duration: const Duration(milliseconds: 300),
-        child: app.loggedIn ? RoleShell(key: ValueKey(app.role), role: app.role) : const LoginScreen(),
-      ),
+      buildWhen: (a, b) => a.status != b.status || a.profile?.id != b.profile?.id,
+      builder: (context, app) {
+        if (!_minimumSplashDone || app.status == AuthStatus.unknown) return const SplashScreen();
+        return AnimatedSwitcher(
+          duration: const Duration(milliseconds: 300),
+          child: app.loggedIn ? RoleShell(key: ValueKey(app.profile!.id), role: app.role) : const LoginScreen(),
+        );
+      },
     );
   }
 }

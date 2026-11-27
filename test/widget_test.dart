@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:trustflow/data/memory_repository.dart';
 import 'package:trustflow/main.dart';
 import 'package:trustflow/models.dart';
 import 'package:trustflow/services.dart';
@@ -51,16 +52,18 @@ void main() {
     expect(rm(0.43), 'RM 0.43');
   });
 
-  Future<void> signIn(WidgetTester tester, Size logicalSize) async {
+  Widget app() => TrustFlowApp(auth: MemoryAuthRepository(), shop: MemoryShopRepository.demo());
+
+  Future<void> signIn(WidgetTester tester, Size logicalSize, {String password = 'TrustFlow2026!'}) async {
     tester.view.physicalSize = logicalSize * 3;
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const TrustFlowApp());
-    await tester.pump(const Duration(milliseconds: 1300));
+    await tester.pumpWidget(app());
+    await tester.pump(const Duration(milliseconds: 1300)); // splash
     await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).at(1), password);
     await tester.ensureVisible(find.text('Sign in'));
     await tester.tap(find.text('Sign in'));
-    await tester.pump(const Duration(milliseconds: 800));
     await tester.pumpAndSettle();
   }
 
@@ -71,21 +74,33 @@ void main() {
   });
 
   testWidgets('splash, sign in as customer, see orders', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2340);
-    tester.view.devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(const TrustFlowApp());
-    expect(find.text('TrustFlow'), findsOneWidget);
-
-    await tester.pump(const Duration(milliseconds: 1300)); // splash
-    await tester.pumpAndSettle();
-    expect(find.text('Welcome back'), findsOneWidget);
-
-    await tester.tap(find.text('Sign in'));
-    await tester.pump(const Duration(milliseconds: 800));
-    await tester.pumpAndSettle();
+    await signIn(tester, const Size(360, 780));
     expect(find.text('My orders'), findsOneWidget);
     expect(find.text('Wedding invite cards × 200'), findsOneWidget);
     expect(find.byType(NavigationBar), findsOneWidget);
+  });
+
+  testWidgets('wrong password shows a message and stays on login', (tester) async {
+    await signIn(tester, const Size(360, 780), password: 'not-the-password');
+    expect(find.text('Wrong email or password.'), findsOneWidget);
+    expect(find.text('Welcome back'), findsOneWidget);
+  });
+
+  testWidgets('picking Shop owner signs in to the owner dashboard', (tester) async {
+    tester.view.physicalSize = const Size(360, 780) * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(app());
+    await tester.pump(const Duration(milliseconds: 1300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Shop owner'));
+    await tester.pump();
+    expect(find.text('owner@trustflow.test'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).at(1), 'TrustFlow2026!');
+    await tester.ensureVisible(find.text('Sign in'));
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dashboard'), findsWidgets);
+    expect(find.text('Sales, last 7 days'), findsOneWidget);
   });
 }

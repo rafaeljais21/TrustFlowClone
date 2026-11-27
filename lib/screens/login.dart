@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../data/repository.dart';
 import '../l10n.dart';
 import '../models.dart';
 import '../state/app_cubit.dart';
@@ -54,26 +55,70 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  /// Pilot accounts, filled in when a role is picked on the sign-in form.
+  static const _pilotEmails = {
+    Role.customer: 'harrish@example.com',
+    Role.owner: 'owner@trustflow.test',
+    Role.vendor: 'vendor@papersupplies.test',
+  };
+
   final _form = GlobalKey<FormState>();
-  final _email = TextEditingController(text: 'harrish@example.com');
-  final _password = TextEditingController(text: 'demo1234');
+  final _name = TextEditingController();
+  final _email = TextEditingController(text: _pilotEmails[Role.customer]);
+  final _password = TextEditingController();
   Role _role = Role.customer;
+  bool _creating = false;
   bool _obscure = true;
   bool _busy = false;
 
   @override
   void dispose() {
+    _name.dispose();
     _email.dispose();
     _password.dispose();
     super.dispose();
   }
 
-  Future<void> _signIn() async {
+  void _pickRole(Role role) {
+    setState(() {
+      _role = role;
+      final current = _email.text.trim();
+      if (!_creating && (current.isEmpty || _pilotEmails.containsValue(current))) {
+        _email.text = _pilotEmails[role]!;
+      }
+    });
+  }
+
+  Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
     setState(() => _busy = true);
-    await Future<void>.delayed(const Duration(milliseconds: 700));
-    if (!mounted) return;
-    context.read<AppCubit>().login(_role, _email.text);
+    final app = context.read<AppCubit>();
+    try {
+      if (_creating) {
+        final result = await app.signUp(name: _name.text, email: _email.text, password: _password.text, role: _role);
+        if (!mounted) return;
+        if (result.needsEmailConfirmation) {
+          setState(() => _creating = false);
+          showSnack(context, 'Account created. Open the link in your email, then sign in.');
+        } else if (result.profile!.role != _role) {
+          showSnack(
+            context,
+            'Only the registered shop can be an owner. Your account is a ${result.profile!.role.label} account.',
+          );
+        }
+      } else {
+        final profile = await app.signIn(_email.text, _password.text);
+        if (mounted && profile.role != _role) {
+          showSnack(context, 'Signed in as ${profile.role.label}.');
+        }
+      }
+    } on AppException catch (e) {
+      if (mounted) showSnack(context, e.message);
+    } catch (_) {
+      if (mounted) showSnack(context, 'Could not reach the server. Check your connection and try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -81,7 +126,8 @@ class _LoginScreenState extends State<LoginScreen> {
     final t = Theme.of(context);
     final malay = context.select<AppCubit, bool>((c) => c.state.malay);
     final emailError = context.tr('Enter a valid email', 'Masukkan e-mel yang sah');
-    final passwordError = context.tr('At least 6 characters', 'Sekurang-kurangnya 6 aksara');
+    final passwordError = context.tr('At least 8 characters', 'Sekurang-kurangnya 8 aksara');
+    final nameError = context.tr('Enter your name', 'Masukkan nama anda');
     return Scaffold(
       backgroundColor: t.colorScheme.surface,
       body: SingleChildScrollView(
@@ -148,9 +194,19 @@ class _LoginScreenState extends State<LoginScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Text(context.tr('Welcome back', 'Selamat kembali'), style: t.textTheme.headlineSmall),
                               Text(
-                                context.tr('Choose your mode, then sign in', 'Pilih mod anda, kemudian log masuk'),
+                                _creating
+                                    ? context.tr('Create account', 'Daftar akaun')
+                                    : context.tr('Welcome back', 'Selamat kembali'),
+                                style: t.textTheme.headlineSmall,
+                              ),
+                              Text(
+                                _creating
+                                    ? context.tr('Choose your role, then sign up', 'Pilih peranan, kemudian daftar')
+                                    : context.tr(
+                                        'Choose your mode, then sign in',
+                                        'Pilih mod anda, kemudian log masuk',
+                                      ),
                                 style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant),
                               ),
                               const SizedBox(height: 16),
@@ -168,13 +224,28 @@ class _LoginScreenState extends State<LoginScreen> {
                                           icon: icon,
                                           label: label,
                                           selected: _role == role,
-                                          onTap: () => setState(() => _role = role),
+                                          onTap: () => _pickRole(role),
                                         ),
                                       ),
                                     ),
                                 ],
                               ),
                               const SizedBox(height: 16),
+                              if (_creating) ...[
+                                TextFormField(
+                                  controller: _name,
+                                  textCapitalization: TextCapitalization.words,
+                                  autofillHints: const [AutofillHints.name],
+                                  decoration: InputDecoration(
+                                    labelText: _role == Role.vendor
+                                        ? context.tr('Company name', 'Nama syarikat')
+                                        : context.tr('Full name', 'Nama penuh'),
+                                    prefixIcon: const Icon(Icons.badge),
+                                  ),
+                                  validator: (v) => (v == null || v.trim().isEmpty) ? nameError : null,
+                                ),
+                                const SizedBox(height: 12),
+                              ],
                               TextFormField(
                                 controller: _email,
                                 keyboardType: TextInputType.emailAddress,
@@ -197,21 +268,24 @@ class _LoginScreenState extends State<LoginScreen> {
                                     onPressed: () => setState(() => _obscure = !_obscure),
                                   ),
                                 ),
-                                validator: (v) => (v == null || v.length < 6) ? passwordError : null,
-                                onFieldSubmitted: (_) => _signIn(),
+                                validator: (v) => (v == null || v.length < 8) ? passwordError : null,
+                                onFieldSubmitted: (_) => _submit(),
                               ),
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: TextButton(
-                                  onPressed: () => showSnack(
-                                    context,
-                                    'Password reset opens once accounts are connected to Firebase.',
+                              if (_creating)
+                                const SizedBox(height: 16)
+                              else
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: TextButton(
+                                    onPressed: () => showSnack(
+                                      context,
+                                      'Ask the shop to reset your password. Self-service reset is coming soon.',
+                                    ),
+                                    child: Text(context.tr('Forgot password?', 'Lupa kata laluan?')),
                                   ),
-                                  child: Text(context.tr('Forgot password?', 'Lupa kata laluan?')),
                                 ),
-                              ),
                               FilledButton.icon(
-                                onPressed: _busy ? null : _signIn,
+                                onPressed: _busy ? null : _submit,
                                 icon: _busy
                                     ? const SizedBox(
                                         width: 18,
@@ -219,7 +293,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                         child: CircularProgressIndicator(strokeWidth: 2),
                                       )
                                     : const Icon(Icons.arrow_forward),
-                                label: Text(context.tr('Sign in', 'Log masuk')),
+                                label: Text(
+                                  _creating
+                                      ? context.tr('Create account', 'Daftar akaun')
+                                      : context.tr('Sign in', 'Log masuk'),
+                                ),
                               ),
                             ],
                           ),
@@ -248,10 +326,21 @@ class _LoginScreenState extends State<LoginScreen> {
                   Wrap(
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Text(context.tr('New to TrustFlow?', 'Baru di TrustFlow?')),
+                      Text(
+                        _creating
+                            ? context.tr('Already have an account?', 'Sudah ada akaun?')
+                            : context.tr('New to TrustFlow?', 'Baru di TrustFlow?'),
+                      ),
                       TextButton(
-                        onPressed: () => showSnack(context, 'Sign-up opens once accounts are connected to Firebase.'),
-                        child: Text(context.tr('Create account', 'Daftar akaun')),
+                        onPressed: _busy
+                            ? null
+                            : () => setState(() {
+                                _creating = !_creating;
+                                if (_creating && _pilotEmails.containsValue(_email.text.trim())) _email.clear();
+                              }),
+                        child: Text(
+                          _creating ? context.tr('Sign in', 'Log masuk') : context.tr('Create account', 'Daftar akaun'),
+                        ),
                       ),
                     ],
                   ),
@@ -260,7 +349,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     children: [
                       Icon(Icons.lock, size: 14, color: t.colorScheme.onSurfaceVariant),
                       const SizedBox(width: 4),
-                      Flexible(child: Text('Secured with Firebase Auth', style: t.textTheme.bodySmall)),
+                      Flexible(child: Text('Secured with Supabase Auth', style: t.textTheme.bodySmall)),
                     ],
                   ),
                 ],

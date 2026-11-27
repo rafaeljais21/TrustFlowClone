@@ -72,17 +72,19 @@ class _VerifyShopScreenState extends State<VerifyShopScreen> {
     if (code != null && code.isNotEmpty) await _check('CODE|$code');
   }
 
-  void _report() {
+  Future<void> _report() async {
     final r = _result;
-    context.read<ShopCubit>().addIncident(
-      title: 'QR mismatch',
-      detail: r == null
-          ? 'Customer reported a suspicious QR at the counter.'
-          : 'Customer scanned payee ${r.scannedPayee} (${r.scannedName}).',
-      orderId: '',
-      kind: IncidentKind.qr,
+    await runAction(
+      context,
+      () => context.read<ShopCubit>().addIncident(
+        title: 'QR mismatch',
+        detail: r == null
+            ? 'Customer reported a suspicious QR at the counter.'
+            : 'Customer scanned payee ${r.scannedPayee} (${r.scannedName}).',
+        kind: IncidentKind.qr,
+      ),
+      done: 'Reported to the shop owner. Do not pay with this QR.',
     );
-    showSnack(context, 'Reported to the shop owner. Do not pay with this QR.');
   }
 
   @override

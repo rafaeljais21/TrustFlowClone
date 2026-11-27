@@ -43,7 +43,15 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
-    final order = context.select<ShopCubit, ShopOrder>((c) => c.state.orders.firstWhere((o) => o.id == widget.orderId));
+    final order = context.select<ShopCubit, ShopOrder?>(
+      (c) => c.state.orders.where((o) => o.id == widget.orderId).firstOrNull,
+    );
+    if (order == null) {
+      return Scaffold(
+        appBar: AppBar(title: Text(context.tr('Documents', 'Dokumen'))),
+        body: const LoadingView(),
+      );
+    }
     final number = documentNumber(_type, order);
 
     final chip = switch (_type) {

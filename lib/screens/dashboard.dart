@@ -22,50 +22,55 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final shop = context.watch<ShopCubit>().state;
+    final pending = shop.vendorAccounts.where((a) => a.detailsPending).isNotEmpty;
     return Scaffold(
       appBar: AppBar(
         title: Text(context.tr('Dashboard', 'Papan pemuka')),
         actions: [
           IconButton(
             tooltip: 'Notifications',
-            icon: Badge(isLabelVisible: shop.vendorDetailsPending, child: const Icon(Icons.notifications)),
+            icon: Badge(isLabelVisible: pending, child: const Icon(Icons.notifications)),
             onPressed: () => showSnack(
               context,
-              shop.vendorDetailsPending
-                  ? 'A vendor changed their bank details. Review it on the Overview tab.'
-                  : 'No new notifications.',
+              pending ? 'A vendor changed their bank details. Review it on the Overview tab.' : 'No new notifications.',
             ),
           ),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              PillTabs<int>(
-                tabs: [
-                  PillTab(0, context.tr('Overview', 'Ringkasan')),
-                  PillTab(1, '${context.tr('Incidents', 'Insiden')} · ${shop.incidents.length}'),
-                ],
-                selected: _tab,
-                onChanged: (v) => setState(() => _tab = v),
+      body: !shop.loaded
+          ? const LoadingView()
+          : Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    PillTabs<int>(
+                      tabs: [
+                        PillTab(0, context.tr('Overview', 'Ringkasan')),
+                        PillTab(1, '${context.tr('Incidents', 'Insiden')} · ${shop.incidents.length}'),
+                      ],
+                      selected: _tab,
+                      onChanged: (v) => setState(() => _tab = v),
+                    ),
+                    const SizedBox(height: 16),
+                    if (_tab == 0) ..._overview(context, shop) else ..._incidents(context, shop.incidents),
+                  ],
+                ),
               ),
-              const SizedBox(height: 16),
-              if (_tab == 0) ..._overview(context, shop) else ..._incidents(context, shop.incidents),
-            ],
-          ),
-        ),
-      ),
+            ),
     );
   }
 
   List<Widget> _overview(BuildContext context, ShopState shop) {
     final t = Theme.of(context);
     final warning = toneColors(context, Tone.warning);
+    final now = DateTime.now();
+    final flaggedToday = shop.incidents
+        .where((i) => i.time.year == now.year && i.time.month == now.month && i.time.day == now.day)
+        .length;
     return [
-      if (shop.vendorDetailsPending) ...[
+      for (final vendor in shop.vendorAccounts.where((a) => a.detailsPending)) ...[
         Card(
           color: warning.bg,
           child: Padding(
@@ -76,16 +81,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 Text('Vendor changed bank details', style: t.textTheme.titleMedium?.copyWith(color: warning.fg)),
                 const SizedBox(height: 4),
                 Text(
-                  'Paper Supplies Sdn Bhd asked to change their payment account. '
+                  '${vendor.companyName} asked to change their payment account. '
                   'Call the vendor on a number you already know before you confirm.',
                   style: TextStyle(color: warning.fg),
                 ),
                 const SizedBox(height: 8),
                 FilledButton(
-                  onPressed: () {
-                    context.read<ShopCubit>().confirmVendorDetails();
-                    showSnack(context, 'New vendor details confirmed.');
-                  },
+                  onPressed: () => runAction(
+                    context,
+                    () => context.read<ShopCubit>().confirmVendorDetails(vendor.vendorId),
+                    done: 'New vendor details confirmed.',
+                  ),
                   child: const Text('I called the vendor, confirm'),
                 ),
               ],
@@ -105,7 +111,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: _Stat(label: 'Flagged', value: '${shop.incidents.length}', tone: Tone.danger),
+            child: _Stat(label: 'Flagged', value: '$flaggedToday', tone: Tone.danger),
           ),
         ],
       ),
@@ -123,7 +129,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ],
               ),
               const SizedBox(height: 12),
-              _SalesChart(values: shop.weekSales),
+              _SalesChart(days: shop.last7Days, values: shop.weekSales),
             ],
           ),
         ),
@@ -198,16 +204,18 @@ class _Stat extends StatelessWidget {
 }
 
 class _SalesChart extends StatelessWidget {
-  const _SalesChart({required this.values});
+  const _SalesChart({required this.days, required this.values});
 
+  final List<DateTime> days;
   final List<double> values;
-  static const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  static const _names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   @override
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
+    final labels = [for (final d in days) _names[d.weekday - 1]];
     final top = values.reduce(math.max);
-    final summary = [for (var i = 0; i < values.length; i++) '${_days[i]} ${rm(values[i], decimals: false)}']
+    final summary = [for (var i = 0; i < values.length; i++) '${labels[i]} ${rm(values[i], decimals: false)}']
         .join(', ');
     return Semantics(
       label: 'Sales chart, last 7 days: $summary',
@@ -239,7 +247,7 @@ class _SalesChart extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      Text(_days[i], style: Theme.of(context).textTheme.labelSmall),
+                      Text(labels[i], style: Theme.of(context).textTheme.labelSmall),
                     ],
                   ),
                 ),

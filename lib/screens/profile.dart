@@ -11,6 +11,18 @@ import '../widgets.dart';
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
+  static String _roleLabel(BuildContext context, Role role) => switch (role) {
+    Role.customer => context.tr('Customer', 'Pelanggan'),
+    Role.owner => context.tr('Shop owner', 'Pemilik kedai'),
+    Role.vendor => context.tr('Vendor', 'Pembekal'),
+  };
+
+  static IconData _roleIcon(Role role) => switch (role) {
+    Role.customer => Icons.person,
+    Role.owner => Icons.storefront,
+    Role.vendor => Icons.local_shipping,
+  };
+
   Future<void> _upgrade(BuildContext context) async {
     final app = context.read<AppCubit>();
     final ok = await showDialog<bool>(
@@ -32,8 +44,7 @@ class ProfileScreen extends StatelessWidget {
     final result = await paymentService.pay(amount: 19, description: 'Shop Pro monthly');
     if (!context.mounted) return;
     if (result.success) {
-      app.setProPlan(true);
-      showSnack(context, 'You are on Shop Pro (${result.reference}).');
+      await runAction(context, () => app.setProPlan(true), done: 'You are on Shop Pro (${result.reference}).');
     } else {
       showSnack(context, 'Subscription did not go through. Nothing was charged.');
     }
@@ -73,21 +84,12 @@ class ProfileScreen extends StatelessWidget {
                       children: [
                         Text(app.name, style: t.textTheme.titleLarge),
                         Text(app.email, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+                        const SizedBox(height: 6),
+                        StatusChip(label: _roleLabel(context, app.role), tone: Tone.info, icon: _roleIcon(app.role)),
                       ],
                     ),
                   ),
                 ],
-              ),
-              const SizedBox(height: 16),
-              // Lets the pilot shop's staff test every role from one account.
-              PillTabs<Role>(
-                tabs: [
-                  PillTab(Role.customer, context.tr('Customer', 'Pelanggan')),
-                  PillTab(Role.owner, context.tr('Owner', 'Pemilik')),
-                  PillTab(Role.vendor, context.tr('Vendor', 'Pembekal')),
-                ],
-                selected: app.role,
-                onChanged: cubit.setRole,
               ),
               const SizedBox(height: 16),
               Row(
@@ -98,7 +100,7 @@ class ProfileScreen extends StatelessWidget {
                       price: 'RM 0',
                       note: 'Ad banner shown',
                       selected: !app.proPlan,
-                      onTap: () => cubit.setProPlan(false),
+                      onTap: app.proPlan ? () => runAction(context, () => cubit.setProPlan(false)) : null,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -146,7 +148,8 @@ class ProfileScreen extends StatelessWidget {
                             child: Text(
                               'TrustFlow keeps only what it needs to run your orders.\n\n'
                               '• Receipt images are deleted automatically after the check.\n'
-                              '• Orders and documents are stored in Firebase.\n'
+                              '• Orders and documents are stored in Supabase (Singapore region).\n'
+                              '• Each account can only see its own orders.\n'
                               '• API keys stay on the server, never in the app.\n'
                               '• You can ask the shop to delete your data at any time.',
                             ),
@@ -159,7 +162,7 @@ class ProfileScreen extends StatelessWidget {
                     ListTile(
                       leading: Icon(Icons.logout, color: t.colorScheme.error),
                       title: Text(context.tr('Sign out', 'Log keluar'), style: TextStyle(color: t.colorScheme.error)),
-                      onTap: cubit.logout,
+                      onTap: cubit.signOut,
                     ),
                   ],
                 ),

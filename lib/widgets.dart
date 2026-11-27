@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'data/repository.dart';
+
 import 'models.dart';
 
 enum Tone { success, warning, danger, info, neutral }
@@ -414,6 +416,55 @@ class _PromptDialogState extends State<_PromptDialog> {
       FilledButton(onPressed: _submit, child: Text(widget.action)),
     ],
   );
+}
+
+/// Runs a server action. Shows [done] when it works, or the reason it failed.
+/// Returns whether it worked.
+Future<bool> runAction(BuildContext context, Future<void> Function() action, {String? done}) async {
+  try {
+    await action();
+    if (done != null && context.mounted) showSnack(context, done);
+    return true;
+  } on AppException catch (e) {
+    if (context.mounted) showSnack(context, e.message);
+  } catch (_) {
+    if (context.mounted) showSnack(context, 'Something went wrong. Please try again.');
+  }
+  return false;
+}
+
+/// Builds a button that runs [action] and stays disabled until it finishes,
+/// so a double tap cannot send the same request twice.
+class ActionBuilder extends StatefulWidget {
+  const ActionBuilder({super.key, required this.action, required this.builder, this.done});
+
+  final Future<void> Function() action;
+  final String? done;
+  final Widget Function(BuildContext context, VoidCallback? onPressed) builder;
+
+  @override
+  State<ActionBuilder> createState() => _ActionBuilderState();
+}
+
+class _ActionBuilderState extends State<ActionBuilder> {
+  bool _busy = false;
+
+  Future<void> _run() async {
+    setState(() => _busy = true);
+    await runAction(context, widget.action, done: widget.done);
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _busy ? null : _run);
+}
+
+/// Spinner shown while the first data arrives from the server.
+class LoadingView extends StatelessWidget {
+  const LoadingView({super.key});
+
+  @override
+  Widget build(BuildContext context) => const Center(child: CircularProgressIndicator(semanticsLabel: 'Loading'));
 }
 
 void showSnack(BuildContext context, String message, {SnackBarAction? action}) {

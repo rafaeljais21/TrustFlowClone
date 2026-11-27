@@ -1,80 +1,89 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../data/repository.dart';
 import '../models.dart';
 
-/// Session and settings: who is signed in, which role, and display options.
+enum AuthStatus { unknown, signedOut, signedIn }
+
+/// Who is signed in, plus display settings kept on this phone.
 class AppState {
   const AppState({
-    this.loggedIn = false,
-    this.role = Role.customer,
-    this.name = '',
-    this.email = '',
+    this.status = AuthStatus.unknown,
+    this.profile,
     this.darkMode = false,
     this.largeText = false,
     this.malay = false,
-    this.proPlan = false,
   });
 
-  final bool loggedIn;
-  final Role role;
-  final String name;
-  final String email;
+  final AuthStatus status;
+  final UserProfile? profile;
   final bool darkMode;
   final bool largeText;
   final bool malay;
-  final bool proPlan;
 
-  String get initials {
-    final parts = name.split(' ').where((p) => p.isNotEmpty).toList();
-    if (parts.isEmpty) return '?';
-    return parts.take(2).map((p) => p[0].toUpperCase()).join();
-  }
+  bool get loggedIn => status == AuthStatus.signedIn && profile != null;
+  Role get role => profile?.role ?? Role.customer;
+  String get name => profile?.name ?? '';
+  String get email => profile?.email ?? '';
+  bool get proPlan => profile?.proPlan ?? false;
+  String get initials => profile?.initials ?? '?';
 
-  AppState copyWith({
-    bool? loggedIn,
-    Role? role,
-    String? name,
-    String? email,
-    bool? darkMode,
-    bool? largeText,
-    bool? malay,
-    bool? proPlan,
-  }) => AppState(
-    loggedIn: loggedIn ?? this.loggedIn,
-    role: role ?? this.role,
-    name: name ?? this.name,
-    email: email ?? this.email,
+  AppState withProfile(AuthStatus status, UserProfile? profile) =>
+      AppState(status: status, profile: profile, darkMode: darkMode, largeText: largeText, malay: malay);
+
+  AppState copyWith({bool? darkMode, bool? largeText, bool? malay}) => AppState(
+    status: status,
+    profile: profile,
     darkMode: darkMode ?? this.darkMode,
     largeText: largeText ?? this.largeText,
     malay: malay ?? this.malay,
-    proPlan: proPlan ?? this.proPlan,
   );
 }
 
 class AppCubit extends Cubit<AppState> {
-  AppCubit() : super(const AppState());
+  AppCubit(this._auth) : super(const AppState());
 
-  /// Local sign-in for the prototype. With Firebase Auth the role will come
-  /// from the user's Firestore profile instead of the picker.
-  void login(Role role, String email) =>
-      emit(state.copyWith(loggedIn: true, role: role, email: email.trim(), name: _nameFrom(email)));
+  final AuthRepository _auth;
 
-  void logout() => emit(state.copyWith(loggedIn: false));
-  void setRole(Role role) => emit(state.copyWith(role: role));
+  /// Picks up a saved session so users stay signed in between launches.
+  Future<void> restoreSession() async {
+    final profile = await _auth.restoreSession();
+    emit(state.withProfile(profile == null ? AuthStatus.signedOut : AuthStatus.signedIn, profile));
+  }
+
+  /// Throws [AppException] with a message for the user when sign-in fails.
+  Future<UserProfile> signIn(String email, String password) async {
+    final profile = await _auth.signIn(email: email, password: password);
+    emit(state.withProfile(AuthStatus.signedIn, profile));
+    return profile;
+  }
+
+  Future<SignUpResult> signUp({
+    required String name,
+    required String email,
+    required String password,
+    required Role role,
+  }) async {
+    final result = await _auth.signUp(name: name, email: email, password: password, role: role);
+    if (result.profile != null) emit(state.withProfile(AuthStatus.signedIn, result.profile));
+    return result;
+  }
+
+  Future<void> signOut() async {
+    try {
+      await _auth.signOut();
+    } finally {
+      emit(state.withProfile(AuthStatus.signedOut, null));
+    }
+  }
+
+  Future<void> setProPlan(bool value) async {
+    await _auth.setProPlan(value);
+    final p = state.profile;
+    if (p != null) emit(state.withProfile(state.status, p.copyWith(proPlan: value)));
+  }
+
   void setDarkMode(bool value) => emit(state.copyWith(darkMode: value));
   void setLargeText(bool value) => emit(state.copyWith(largeText: value));
   void setMalay(bool value) => emit(state.copyWith(malay: value));
-  void setProPlan(bool value) => emit(state.copyWith(proPlan: value));
-
-  static const _knownUsers = {'harrish@example.com': 'Harrish Govind'};
-
-  /// Display name for the profile screen, e.g. "siti.aminah@x.com" -> "Siti Aminah".
-  static String _nameFrom(String email) {
-    final known = _knownUsers[email.trim().toLowerCase()];
-    if (known != null) return known;
-    final local = email.trim().split('@').first;
-    final parts = local.split(RegExp(r'[._\-\d]+')).where((p) => p.isNotEmpty);
-    if (parts.isEmpty) return 'TrustFlow user';
-    return parts.map((p) => p[0].toUpperCase() + p.substring(1)).join(' ');
-  }
 }

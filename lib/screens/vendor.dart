@@ -26,15 +26,28 @@ class VendorPortalScreen extends StatelessWidget {
       ),
     );
     if ((ok ?? false) && context.mounted) {
-      context.read<ShopCubit>().requestVendorDetailsChange();
-      showSnack(context, 'Sent to the shop owner for confirmation.');
+      await runAction(
+        context,
+        () => context.read<ShopCubit>().requestVendorDetailsChange(),
+        done: 'Sent to the shop owner for confirmation.',
+      );
     }
+  }
+
+  static String _dueLabel(DateTime day) {
+    final now = DateTime.now();
+    final isToday = day.year == now.year && day.month == now.month && day.day == now.day;
+    if (isToday) return 'Today';
+    final parts = dmy(day).split(' ');
+    return '${parts[0]} ${parts[1]}';
   }
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final shop = context.watch<ShopCubit>().state;
+    final account = shop.vendorAccounts.isEmpty ? null : shop.vendorAccounts.first;
+    final pending = account?.detailsPending ?? false;
     return Scaffold(
       appBar: AppBar(
         title: Text(context.tr('Vendor portal', 'Portal pembekal')),
@@ -46,89 +59,107 @@ class VendorPortalScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Card(
-                child: Padding(
+      body: !shop.loaded
+          ? const LoadingView()
+          : Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: ListView(
                   padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(child: Text('Verified payment details', style: t.textTheme.titleMedium)),
-                          shop.vendorDetailsPending
-                              ? const StatusChip(label: 'Awaiting owner', tone: Tone.warning, icon: Icons.schedule)
-                              : const StatusChip(label: 'Verified', tone: Tone.success, icon: Icons.verified_user),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text('Paper Supplies Sdn Bhd', style: t.textTheme.bodyLarge),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Bank account shown to the shop owner only after verification',
-                        style: t.textTheme.bodySmall,
-                      ),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton(
-                          onPressed: shop.vendorDetailsPending ? null : () => _changeDetails(context),
-                          child: const Text('Change payment details'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              for (final d in shop.deliveries) ...[
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (account == null)
+                      const NoticeBar(
+                        text: 'Your vendor account is not set up yet. Ask the shop owner to add you.',
+                        tone: Tone.warning,
+                        icon: Icons.info_outline,
+                      )
+                    else
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
                                 children: [
-                                  Text('Delivery #${d.id}', style: t.textTheme.titleMedium),
-                                  Text('${d.description} · ${d.date}', style: t.textTheme.bodySmall),
+                                  Expanded(child: Text('Verified payment details', style: t.textTheme.titleMedium)),
+                                  pending
+                                      ? const StatusChip(
+                                          label: 'Awaiting owner',
+                                          tone: Tone.warning,
+                                          icon: Icons.schedule,
+                                        )
+                                      : const StatusChip(
+                                          label: 'Verified',
+                                          tone: Tone.success,
+                                          icon: Icons.verified_user,
+                                        ),
                                 ],
                               ),
-                            ),
-                            d.confirmed
-                                ? const StatusChip(label: 'Confirmed', tone: Tone.success)
-                                : const StatusChip(label: 'To confirm', tone: Tone.warning),
-                          ],
-                        ),
-                        if (!d.confirmed) ...[
-                          const SizedBox(height: 12),
-                          FilledButton.icon(
-                            onPressed: () {
-                              context.read<ShopCubit>().confirmDelivery(d.id);
-                              showSnack(context, 'Delivery #${d.id} confirmed.');
-                            },
-                            icon: const Icon(Icons.check_circle),
-                            label: const Text('Confirm delivery'),
+                              const SizedBox(height: 6),
+                              Text(account.companyName, style: t.textTheme.bodyLarge),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Bank account shown to the shop owner only after verification',
+                                style: t.textTheme.bodySmall,
+                              ),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: TextButton(
+                                  onPressed: pending ? null : () => _changeDetails(context),
+                                  child: const Text('Change payment details'),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ],
-                    ),
-                  ),
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    for (final d in shop.deliveries) ...[
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text('Delivery #${d.id}', style: t.textTheme.titleMedium),
+                                        Text('${d.description} · ${_dueLabel(d.dueOn)}', style: t.textTheme.bodySmall),
+                                      ],
+                                    ),
+                                  ),
+                                  d.confirmed
+                                      ? const StatusChip(label: 'Confirmed', tone: Tone.success)
+                                      : const StatusChip(label: 'To confirm', tone: Tone.warning),
+                                ],
+                              ),
+                              if (!d.confirmed) ...[
+                                const SizedBox(height: 12),
+                                ActionBuilder(
+                                  action: () => context.read<ShopCubit>().confirmDelivery(d.id),
+                                  done: 'Delivery #${d.id} confirmed.',
+                                  builder: (context, onPressed) => FilledButton.icon(
+                                    onPressed: onPressed,
+                                    icon: const Icon(Icons.check_circle),
+                                    label: const Text('Confirm delivery'),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                  ],
                 ),
-                const SizedBox(height: 12),
-              ],
-            ],
-          ),
-        ),
-      ),
+              ),
+            ),
     );
   }
 }
@@ -152,8 +183,11 @@ class VendorInvoicesScreen extends StatelessWidget {
       showSnack(context, 'Enter an amount above zero.');
       return;
     }
-    context.read<ShopCubit>().sendVendorInvoice(amount);
-    showSnack(context, 'E-invoice for ${rm(amount)} sent to Kedai Cetak Maju.');
+    await runAction(
+      context,
+      () => context.read<ShopCubit>().sendVendorInvoice(amount),
+      done: 'E-invoice for ${rm(amount)} sent to Kedai Cetak Maju.',
+    );
   }
 
   @override

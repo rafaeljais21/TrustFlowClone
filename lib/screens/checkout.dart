@@ -5,7 +5,7 @@ import '../l10n.dart';
 import '../models.dart';
 import '../pdf_documents.dart';
 import '../services.dart';
-import '../state/app_cubit.dart';
+import '../data/repository.dart';
 import '../state/shop_cubit.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -35,7 +35,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   Future<void> _pay(double total) async {
     final shop = context.read<ShopCubit>();
-    final name = context.read<AppCubit>().state.name;
     final fee = _fulfilment.delivery ? _deliveryFee : 0.0;
     setState(() => _paying = true);
 
@@ -51,7 +50,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       reference = result.reference;
     }
 
-    final order = shop.placeOrder(customer: name, deliveryFee: fee, paid: _method == 'paypal', paymentRef: reference);
+    final ShopOrder order;
+    try {
+      order = await shop.placeOrder(deliveryFee: fee, paymentRef: reference);
+    } on AppException catch (e) {
+      if (mounted) {
+        setState(() => _paying = false);
+        showSnack(context, e.message);
+      }
+      return;
+    }
     if (!mounted) return;
     setState(() => _paying = false);
     final navigator = Navigator.of(context);

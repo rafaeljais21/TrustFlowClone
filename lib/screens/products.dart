@@ -24,14 +24,18 @@ class _ProductsScreenState extends State<ProductsScreen> {
       builder: (_) => _ProductDialog(product: product),
     );
     if (result == null || !mounted) return;
-    context.read<ShopCubit>().upsertProduct(result);
-    showSnack(context, product == null ? '${result.name} added.' : '${result.name} updated.');
+    await runAction(
+      context,
+      () => context.read<ShopCubit>().saveProduct(result, isNew: product == null),
+      done: product == null ? '${result.name} added.' : '${result.name} updated.',
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final all = context.select<ShopCubit, List<Product>>((c) => c.state.products);
+    final loaded = context.select<ShopCubit, bool>((c) => c.state.productsLoaded);
     final products = all.where((p) => p.name.toLowerCase().contains(_query.toLowerCase())).toList();
     final low = all.where((p) => p.isLow).length;
 
@@ -60,76 +64,81 @@ class _ProductsScreenState extends State<ProductsScreen> {
         icon: const Icon(Icons.add),
         label: Text(context.tr('Add product', 'Tambah produk')),
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-            children: [
-              if (low > 0) ...[
-                NoticeBar(
-                  text: '$low item${low == 1 ? ' is' : 's are'} running low. Reorder from your vendor.',
-                  tone: Tone.danger,
-                  icon: Icons.warning,
-                ),
-                const SizedBox(height: 12),
-              ],
-              if (products.isEmpty) const EmptyState(icon: Icons.inventory_2, title: 'No products found'),
-              for (final p in products) ...[
-                Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () => _edit(p),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+      body: !loaded
+          ? const LoadingView()
+          : Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                  children: [
+                    if (low > 0) ...[
+                      NoticeBar(
+                        text: '$low item${low == 1 ? ' is' : 's are'} running low. Reorder from your vendor.',
+                        tone: Tone.danger,
+                        icon: Icons.warning,
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    if (products.isEmpty) const EmptyState(icon: Icons.inventory_2, title: 'No products found'),
+                    for (final p in products) ...[
+                      Card(
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => _edit(p),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
                                   children: [
-                                    Text(p.name, style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-                                    Text('${rm(p.unitPrice)} / pc', style: t.textTheme.bodySmall),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            p.name,
+                                            style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                                          ),
+                                          Text('${rm(p.unitPrice)} / pc', style: t.textTheme.bodySmall),
+                                        ],
+                                      ),
+                                    ),
+                                    p.isLow
+                                        ? const StatusChip(label: 'Low stock', tone: Tone.danger, icon: Icons.warning)
+                                        : const StatusChip(label: 'In stock', tone: Tone.success),
                                   ],
                                 ),
-                              ),
-                              p.isLow
-                                  ? const StatusChip(label: 'Low stock', tone: Tone.danger, icon: Icons.warning)
-                                  : const StatusChip(label: 'In stock', tone: Tone.success),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          // The bar is full at six times the reorder level.
-                          ExcludeSemantics(
-                            child: LinearProgressIndicator(
-                              value: (p.stock / (p.reorderAt * 6)).clamp(0.02, 1.0),
-                              minHeight: 6,
-                              borderRadius: BorderRadius.circular(3),
-                              color: p.isLow ? const Color(0xFFB3261E) : t.colorScheme.primary,
-                              backgroundColor: t.colorScheme.surfaceContainerHighest,
+                                const SizedBox(height: 10),
+                                // The bar is full at six times the reorder level.
+                                ExcludeSemantics(
+                                  child: LinearProgressIndicator(
+                                    value: (p.stock / (p.reorderAt * 6)).clamp(0.02, 1.0),
+                                    minHeight: 6,
+                                    borderRadius: BorderRadius.circular(3),
+                                    color: p.isLow ? const Color(0xFFB3261E) : t.colorScheme.primary,
+                                    backgroundColor: t.colorScheme.surfaceContainerHighest,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  p.isLow
+                                      ? '${count(p.stock)} ${p.stockUnit} left · reorder at ${count(p.reorderAt)}'
+                                      : '${count(p.stock)} ${p.stockUnit} left',
+                                  style: t.textTheme.bodySmall,
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            p.isLow
-                                ? '${count(p.stock)} ${p.stockUnit} left · reorder at ${count(p.reorderAt)}'
-                                : '${count(p.stock)} ${p.stockUnit} left',
-                            style: t.textTheme.bodySmall,
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
-                  ),
+                      const SizedBox(height: 12),
+                    ],
+                  ],
                 ),
-                const SizedBox(height: 12),
-              ],
-            ],
-          ),
-        ),
-      ),
+              ),
+            ),
     );
   }
 }
@@ -169,7 +178,7 @@ class _ProductDialogState extends State<_ProductDialog> {
       context,
       p == null
           ? Product(
-              id: 'p-${DateTime.now().millisecondsSinceEpoch}',
+              id: '', // the database assigns the id
               name: name,
               unitPrice: price,
               stock: stock,

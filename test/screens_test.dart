@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:trustflow/data/memory_repository.dart';
+import 'package:trustflow/data/repository.dart';
 import 'package:trustflow/models.dart';
 import 'package:trustflow/pdf_documents.dart';
 import 'package:trustflow/screens/ai_check.dart';
@@ -37,12 +39,13 @@ Future<void> pumpScreen(
   tester.view.physicalSize = size * 3;
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
-  final app = AppCubit()..login(Role.customer, 'harrish@example.com');
+  final app = AppCubit(MemoryAuthRepository());
+  await app.signIn('harrish@example.com', 'TrustFlow2026!');
   await tester.pumpWidget(
     MultiBlocProvider(
       providers: [
         BlocProvider.value(value: app),
-        BlocProvider.value(value: shop ?? ShopCubit()),
+        BlocProvider.value(value: shop ?? _demoShop()),
       ],
       child: MaterialApp(
         theme: buildTheme(dark ? Brightness.dark : Brightness.light),
@@ -57,9 +60,12 @@ Future<void> pumpScreen(
   await tester.pumpAndSettle();
 }
 
-ShopCubit _shopWithCart() =>
-    ShopCubit()
-      ..addToCart(const CartItem(name: 'Wedding card A6', spec: '300gsm art card · matte', qty: 200, unitPrice: 1.7));
+ShopCubit _demoShop() => ShopCubit(MemoryShopRepository.demo())..connect();
+
+ShopCubit _shopWithCart() => _demoShop()
+  ..addToCart(
+    const CartItem(productId: 'p-wedding', name: 'Wedding card A6', spec: '300gsm art card', qty: 200, unitPrice: 1.7),
+  );
 
 void main() {
   final screens = <String, Widget Function()>{
@@ -118,13 +124,14 @@ void main() {
       expect(find.text('Payment received'), findsOneWidget);
       expect(shop.state.cart, isEmpty);
       expect(shop.state.orders.first.paid, isTrue);
-      expect(shop.state.ordersToday, 15);
+      // The server prices the order from the product list, not from the cart.
+      expect(shop.state.orders.first.total, 340);
     });
 
     testWidgets('scheduled transfer is high risk and saved as an incident', (tester) async {
-      final shop = ShopCubit();
-      final before = shop.state.incidents.length;
+      final shop = _demoShop();
       await pumpScreen(tester, const AiCheckScreen(), shop: shop);
+      final before = shop.state.incidents.length;
       await tester.tap(find.text('Camera'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Scheduled transfer'));
@@ -156,7 +163,7 @@ void main() {
     });
 
     testWidgets('vendor sends a new e-invoice with the next number', (tester) async {
-      final shop = ShopCubit();
+      final shop = _demoShop();
       await pumpScreen(tester, const VendorInvoicesScreen(), shop: shop);
       await tester.tap(find.text('New e-invoice'));
       await tester.pumpAndSettle();
@@ -168,7 +175,7 @@ void main() {
     });
 
     testWidgets('owner moves an order to the next stage', (tester) async {
-      final shop = ShopCubit();
+      final shop = _demoShop();
       await pumpScreen(tester, const OrdersScreen(ownerMode: true), shop: shop);
       await tester.tap(find.text('Move to Ready').first);
       await tester.pumpAndSettle();
@@ -177,16 +184,37 @@ void main() {
   });
 
   group('state', () {
-    test('marking an order paid adds it to today\'s sales once', () {
-      final shop = ShopCubit();
+    test('marking an order paid adds it to sales for today once', () async {
+      final shop = _demoShop();
+      await Future<void>.delayed(Duration.zero);
       final before = shop.state.weekSales.last;
-      shop.markPaid('TF-0148');
-      shop.markPaid('TF-0148');
+      await shop.markPaid('TF-0148');
+      await shop.markPaid('TF-0148');
+      await Future<void>.delayed(Duration.zero);
       expect(shop.state.weekSales.last, before + 215);
     });
 
+    test('the server refuses a stale stage update', () async {
+      final shop = _demoShop();
+      await Future<void>.delayed(Duration.zero);
+      final order = shop.state.orders.firstWhere((o) => o.id == 'TF-0142');
+      await shop.advanceStage(order);
+      // A second tap with the old stage must not skip ahead.
+      await expectLater(shop.advanceStage(order), throwsA(isA<AppException>()));
+      await Future<void>.delayed(Duration.zero);
+      expect(shop.state.orders.firstWhere((o) => o.id == 'TF-0142').stage, OrderStage.ready);
+    });
+
+    test('signing up cannot grant the owner role', () async {
+      final app = AppCubit(MemoryAuthRepository());
+      await app.signUp(name: 'Mallory', email: 'mallory@example.com', password: 'longpassword', role: Role.owner);
+      expect(app.state.role, Role.customer);
+    });
+
     test('every document type builds a PDF', () async {
-      final order = ShopCubit().state.orders.first;
+      final shop = _demoShop();
+      await Future<void>.delayed(Duration.zero);
+      final order = shop.state.orders.first;
       for (final type in DocType.values) {
         final bytes = await buildDocumentPdf(type, order);
         expect(String.fromCharCodes(bytes.take(4)), '%PDF');

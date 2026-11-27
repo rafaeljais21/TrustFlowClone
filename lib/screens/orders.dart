@@ -41,9 +41,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Single pilot shop, so all roles share one order list. With Firestore,
-    // customers will only load orders where customerId matches their uid.
+    // The server only sends customers their own orders; the owner gets all.
     final allOrders = context.select<ShopCubit, List<ShopOrder>>((c) => c.state.orders);
+    final loaded = context.select<ShopCubit, bool>((c) => c.state.ordersLoaded);
     final orders = allOrders.where(_matches).toList();
     final filters = [
       context.tr('All', 'Semua'),
@@ -101,7 +101,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
             ),
           ),
           Expanded(
-            child: orders.isEmpty
+            child: !loaded
+                ? const LoadingView()
+                : orders.isEmpty
                 ? EmptyState(
                     icon: Icons.receipt_long,
                     title: context.tr('No orders here', 'Tiada pesanan'),
@@ -189,13 +191,14 @@ class OrderCard extends StatelessWidget {
               ),
               if (!ownerMode && o.needsApproval) ...[
                 const SizedBox(height: 12),
-                FilledButton.tonalIcon(
-                  onPressed: () {
-                    shop.approveArtwork(o.id);
-                    showSnack(context, 'Artwork approved. The shop will start printing.');
-                  },
-                  icon: const Icon(Icons.check_circle),
-                  label: Text(context.tr('Approve artwork', 'Luluskan reka bentuk')),
+                ActionBuilder(
+                  action: () => shop.approveArtwork(o.id),
+                  done: 'Artwork approved. The shop will start printing.',
+                  builder: (context, onPressed) => FilledButton.tonalIcon(
+                    onPressed: onPressed,
+                    icon: const Icon(Icons.check_circle),
+                    label: Text(context.tr('Approve artwork', 'Luluskan reka bentuk')),
+                  ),
                 ),
               ],
               if (ownerMode) ...[const SizedBox(height: 12), _OwnerAction(order: o)],
@@ -225,23 +228,19 @@ class _OwnerAction extends StatelessWidget {
     return Row(
       children: [
         Expanded(
-          child: FilledButton.tonalIcon(
-            onPressed: () {
-              shop.advanceStage(o.id);
-              showSnack(context, '#${o.id} is now ${next.label}. The customer sees the update.');
-            },
-            icon: const Icon(Icons.arrow_forward),
-            label: Text(label),
+          child: ActionBuilder(
+            action: () => shop.advanceStage(o),
+            done: '#${o.id} is now ${next.label}. The customer sees the update.',
+            builder: (context, onPressed) =>
+                FilledButton.tonalIcon(onPressed: onPressed, icon: const Icon(Icons.arrow_forward), label: Text(label)),
           ),
         ),
         if (!o.paid) ...[
           const SizedBox(width: 8),
-          OutlinedButton(
-            onPressed: () {
-              shop.markPaid(o.id);
-              showSnack(context, '#${o.id} marked as paid.');
-            },
-            child: const Text('Mark paid'),
+          ActionBuilder(
+            action: () => shop.markPaid(o.id),
+            done: '#${o.id} marked as paid.',
+            builder: (context, onPressed) => OutlinedButton(onPressed: onPressed, child: const Text('Mark paid')),
           ),
         ],
       ],

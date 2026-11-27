@@ -1,242 +1,165 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../data/repository.dart';
 import '../models.dart';
 
-/// Everything the shop, its customers and its vendor share. In the final
-/// build this state is loaded from Firestore and cached in Hive.
+/// Live shop data for the signed-in user, plus their cart.
 class ShopState {
   const ShopState({
-    required this.orders,
-    required this.products,
-    required this.incidents,
-    required this.cart,
-    required this.deliveries,
-    required this.vendorInvoices,
-    required this.seenReceiptRefs,
-    required this.weekSales,
-    this.ordersToday = 0,
-    this.vendorDetailsPending = false,
-    this.nextOrderNo = 152,
+    this.orders = const [],
+    this.products = const [],
+    this.incidents = const [],
+    this.receiptRefs = const {},
+    this.cart = const [],
+    this.deliveries = const [],
+    this.vendorInvoices = const [],
+    this.vendorAccounts = const [],
+    this.ordersLoaded = false,
+    this.productsLoaded = false,
+    this.error,
   });
 
   final List<ShopOrder> orders;
   final List<Product> products;
   final List<Incident> incidents;
+  final Set<String> receiptRefs;
   final List<CartItem> cart;
   final List<Delivery> deliveries;
   final List<VendorInvoice> vendorInvoices;
-  final Set<String> seenReceiptRefs;
+  final List<VendorAccount> vendorAccounts;
+  final bool ordersLoaded;
+  final bool productsLoaded;
 
-  /// Sales for the last seven days, Monday first; the last entry is today.
-  final List<double> weekSales;
-  final int ordersToday;
+  /// Last connection problem, for a message on screen.
+  final String? error;
 
-  /// True while a vendor's changed bank details wait for the owner.
-  final bool vendorDetailsPending;
-  final int nextOrderNo;
-
+  bool get loaded => ordersLoaded && productsLoaded;
   double get cartTotal => cart.fold(0, (sum, item) => sum + item.total);
 
-  factory ShopState.demo() {
+  /// The last seven days, oldest first; the last one is today.
+  List<DateTime> get last7Days {
     final now = DateTime.now();
-    DateTime at(int h, int m) => DateTime(now.year, now.month, now.day, h, m);
-    return ShopState(
-      orders: [
-        ShopOrder(
-          id: 'TF-0142',
-          title: 'Wedding invite cards × 200',
-          customer: 'Siti Aminah',
-          stage: OrderStage.printing,
-          subtotal: 340,
-          delivery: 15,
-          tax: 25,
-          note: 'Ready est. Thu, 26 Nov',
-          paid: true,
-          paymentRef: 'PAYID-SBX-4F21A9',
-          created: DateTime(2026, 11, 22),
-        ),
-        ShopOrder(
-          id: 'TF-0148',
-          title: 'Business flyers A5 × 500',
-          customer: 'Harrish Govind',
-          stage: OrderStage.artwork,
-          subtotal: 215,
-          note: 'Artwork waiting for you',
-          needsApproval: true,
-          created: DateTime(2026, 11, 24),
-        ),
-        ShopOrder(
-          id: 'TF-0139',
-          title: 'Roll-up banner 85×200',
-          customer: 'Ahmad Rafael',
-          stage: OrderStage.ready,
-          subtotal: 120,
-          note: 'Pickup at shop · e-receipt ready',
-          paid: true,
-          paymentRef: 'PAYID-SBX-91C0DE',
-          created: DateTime(2026, 11, 20),
-        ),
-        ShopOrder(
-          id: 'TF-0131',
-          title: 'Business cards 300gsm × 500',
-          customer: 'Nur Ashathirah',
-          stage: OrderStage.done,
-          subtotal: 125,
-          note: 'Collected 18 Nov',
-          paid: true,
-          paymentRef: 'PAYID-SBX-77B210',
-          created: DateTime(2026, 11, 15),
-        ),
-      ],
-      products: const [
-        Product(id: 'p-flyer', name: 'Business flyers A5', unitPrice: 0.43, stock: 40, reorderAt: 100),
-        Product(id: 'p-wedding', name: 'Wedding card A6', unitPrice: 1.70, stock: 620, reorderAt: 100),
-        Product(
-          id: 'p-banner',
-          name: 'Roll-up banner 85×200',
-          unitPrice: 120,
-          stock: 3,
-          reorderAt: 5,
-          stockUnit: 'pcs',
-        ),
-        Product(id: 'p-bizcard', name: 'Business cards 300gsm', unitPrice: 0.25, stock: 1800, reorderAt: 300),
-      ],
-      incidents: [
-        Incident(
-          id: 'inc-1',
-          title: 'Receipt reused',
-          detail: 'Reference DN2611220931 appeared on an earlier receipt.',
-          orderId: 'TF-0148',
-          time: at(10, 42),
-          kind: IncidentKind.receipt,
-        ),
-        Incident(
-          id: 'inc-2',
-          title: 'QR mismatch',
-          detail: 'Scanned payee DN-7731-0042 is not the registered shop.',
-          orderId: 'TF-0151',
-          time: at(9, 15),
-          kind: IncidentKind.qr,
-        ),
-      ],
-      cart: const [],
-      deliveries: const [
-        Delivery(id: 'D-031', description: '10 reams A4 300gsm', date: 'Today'),
-        Delivery(id: 'D-030', description: '4 rolls banner vinyl', date: '24 Nov', confirmed: true),
-      ],
-      vendorInvoices: const [
-        VendorInvoice(id: 'INV-V-0021', amount: 640, status: 'Validated'),
-        VendorInvoice(id: 'INV-V-0020', amount: 1120, status: 'Paid'),
-      ],
-      seenReceiptRefs: const {'DN2611220931'},
-      weekSales: const [620, 780, 540, 900, 760, 720, 1240],
-      ordersToday: 14,
-    );
+    final today = DateTime(now.year, now.month, now.day);
+    return [for (var i = 6; i >= 0; i--) today.subtract(Duration(days: i))];
   }
+
+  /// Money received on each of [last7Days].
+  List<double> get weekSales {
+    final days = last7Days;
+    final totals = List<double>.filled(days.length, 0);
+    for (final o in orders) {
+      final paidAt = o.paidAt;
+      if (!o.paid || paidAt == null) continue;
+      final i = days.indexWhere((d) => _sameDay(d, paidAt));
+      if (i >= 0) totals[i] += o.total;
+    }
+    return totals;
+  }
+
+  int get ordersToday => orders.where((o) => _sameDay(o.created, DateTime.now())).length;
+
+  static bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
 
   ShopState copyWith({
     List<ShopOrder>? orders,
     List<Product>? products,
     List<Incident>? incidents,
+    Set<String>? receiptRefs,
     List<CartItem>? cart,
     List<Delivery>? deliveries,
     List<VendorInvoice>? vendorInvoices,
-    Set<String>? seenReceiptRefs,
-    List<double>? weekSales,
-    int? ordersToday,
-    bool? vendorDetailsPending,
-    int? nextOrderNo,
+    List<VendorAccount>? vendorAccounts,
+    bool? ordersLoaded,
+    bool? productsLoaded,
+    String? error,
+    bool clearError = false,
   }) => ShopState(
     orders: orders ?? this.orders,
     products: products ?? this.products,
     incidents: incidents ?? this.incidents,
+    receiptRefs: receiptRefs ?? this.receiptRefs,
     cart: cart ?? this.cart,
     deliveries: deliveries ?? this.deliveries,
     vendorInvoices: vendorInvoices ?? this.vendorInvoices,
-    seenReceiptRefs: seenReceiptRefs ?? this.seenReceiptRefs,
-    weekSales: weekSales ?? this.weekSales,
-    ordersToday: ordersToday ?? this.ordersToday,
-    vendorDetailsPending: vendorDetailsPending ?? this.vendorDetailsPending,
-    nextOrderNo: nextOrderNo ?? this.nextOrderNo,
+    vendorAccounts: vendorAccounts ?? this.vendorAccounts,
+    ordersLoaded: ordersLoaded ?? this.ordersLoaded,
+    productsLoaded: productsLoaded ?? this.productsLoaded,
+    error: clearError ? null : (error ?? this.error),
   );
 }
 
 class ShopCubit extends Cubit<ShopState> {
-  ShopCubit() : super(ShopState.demo());
+  ShopCubit(this._repo) : super(const ShopState());
 
-  // Orders
+  final ShopRepository _repo;
+  final _subs = <StreamSubscription<Object?>>[];
 
-  void approveArtwork(String id) => _updateOrder(
-    id,
-    (o) => o.copyWith(stage: OrderStage.printing, needsApproval: false, note: 'Artwork approved · printing next'),
-  );
+  /// Starts listening to the data the signed-in user may see.
+  void connect() {
+    _cancel();
+    emit(const ShopState());
+    void listen<T>(Stream<T> stream, ShopState Function(T) apply) {
+      _subs.add(
+        stream.listen(
+          (value) => emit(apply(value).copyWith(clearError: true)),
+          onError: (Object e) => emit(state.copyWith(error: _message(e))),
+        ),
+      );
+    }
 
-  /// Owner's one-tap status update.
-  void advanceStage(String id) => _updateOrder(id, (o) {
-    final next = OrderStage.values[(o.stage.index + 1).clamp(0, OrderStage.values.length - 1)];
-    return o.copyWith(stage: next, needsApproval: next == OrderStage.artwork, note: _noteFor(next));
-  });
-
-  void markPaid(String id) {
-    final order = state.orders.firstWhere((o) => o.id == id);
-    if (order.paid) return;
-    _updateOrder(id, (o) => o.copyWith(paid: true, note: 'Paid at counter · checked'));
-    emit(state.copyWith(weekSales: _addToToday(order.total)));
+    listen(_repo.watchOrders(), (v) => state.copyWith(orders: v, ordersLoaded: true));
+    listen(_repo.watchProducts(), (v) => state.copyWith(products: v, productsLoaded: true));
+    listen(_repo.watchIncidents(), (v) => state.copyWith(incidents: v));
+    listen(_repo.watchReceiptRefs(), (v) => state.copyWith(receiptRefs: v));
+    listen(_repo.watchDeliveries(), (v) => state.copyWith(deliveries: v));
+    listen(_repo.watchVendorInvoices(), (v) => state.copyWith(vendorInvoices: v));
+    listen(_repo.watchVendorAccounts(), (v) => state.copyWith(vendorAccounts: v));
   }
 
-  ShopOrder placeOrder({
-    required String customer,
-    required double deliveryFee,
-    required bool paid,
-    String? paymentRef,
-  }) {
-    final cart = state.cart;
-    final title = cart.length == 1 ? '${cart.first.name} × ${cart.first.qty}' : '${cart.length} print items';
-    final order = ShopOrder(
-      id: _orderId(state.nextOrderNo),
-      title: title,
-      customer: customer,
-      stage: OrderStage.pending,
-      subtotal: state.cartTotal,
-      delivery: deliveryFee,
-      note: paid ? 'Paid · shop will send artwork' : 'Pay at shop on pickup',
-      paid: paid,
-      paymentRef: paymentRef,
-      created: DateTime.now(),
-    );
-    emit(
-      state.copyWith(
-        orders: [order, ...state.orders],
-        cart: const [],
-        weekSales: paid ? _addToToday(order.total) : null,
-        ordersToday: state.ordersToday + 1,
-        nextOrderNo: state.nextOrderNo + 1,
-      ),
-    );
+  /// Stops listening and forgets the previous user's data and cart.
+  void disconnect() {
+    _cancel();
+    emit(const ShopState());
+  }
+
+  void _cancel() {
+    for (final s in _subs) {
+      s.cancel();
+    }
+    _subs.clear();
+  }
+
+  static String _message(Object e) =>
+      e is AppException ? e.message : 'Connection problem. Your changes will show when you are back online.';
+
+  @override
+  Future<void> close() {
+    _cancel();
+    return super.close();
+  }
+
+  // Orders. These throw AppException when the server refuses.
+
+  Future<void> approveArtwork(String id) => _repo.approveArtwork(id);
+  Future<void> advanceStage(ShopOrder order) => _repo.advanceOrder(order.id, from: order.stage);
+  Future<void> markPaid(String id) => _repo.markPaid(id);
+
+  Future<ShopOrder> placeOrder({required double deliveryFee, String? paymentRef}) async {
+    final order = await _repo.placeOrder(state.cart, deliveryFee: deliveryFee, paymentRef: paymentRef);
+    // Show the new order straight away; the live stream confirms it shortly.
+    emit(state.copyWith(cart: const [], orders: [order, ...state.orders.where((o) => o.id != order.id)]));
     return order;
   }
 
-  ShopOrder requestQuote({required String title, required double estimate, required String customer}) {
-    final order = ShopOrder(
-      id: _orderId(state.nextOrderNo),
-      title: title,
-      customer: customer,
-      stage: OrderStage.pending,
-      subtotal: estimate,
-      note: 'Quote requested · shop will reply',
-      created: DateTime.now(),
-    );
-    emit(
-      state.copyWith(
-        orders: [order, ...state.orders],
-        ordersToday: state.ordersToday + 1,
-        nextOrderNo: state.nextOrderNo + 1,
-      ),
-    );
+  Future<ShopOrder> requestQuote({required String productId, required int qty, required bool lamination}) async {
+    final order = await _repo.requestQuote(productId: productId, qty: qty, lamination: lamination);
+    emit(state.copyWith(orders: [order, ...state.orders.where((o) => o.id != order.id)]));
     return order;
   }
 
-  // Cart
+  // Cart (kept on this phone).
 
   void addToCart(CartItem item) => emit(state.copyWith(cart: [...state.cart, item]));
 
@@ -244,65 +167,24 @@ class ShopCubit extends Cubit<ShopState> {
 
   // AI checks
 
-  void addIncident({
+  Future<void> addIncident({
     required String title,
     required String detail,
-    required String orderId,
+    String? orderId,
     required IncidentKind kind,
-  }) {
-    final incident = Incident(
-      id: 'inc-${DateTime.now().microsecondsSinceEpoch}',
-      title: title,
-      detail: detail,
-      orderId: orderId,
-      time: DateTime.now(),
-      kind: kind,
-    );
-    emit(state.copyWith(incidents: [incident, ...state.incidents]));
-  }
+  }) => _repo.addIncident(title: title, detail: detail, orderId: orderId, kind: kind);
 
-  void recordReceiptRef(String reference) =>
-      emit(state.copyWith(seenReceiptRefs: {...state.seenReceiptRefs, reference}));
+  Future<void> recordReceiptRef(String reference, {String? orderId}) =>
+      _repo.recordReceiptRef(reference, orderId: orderId);
 
   // Products
 
-  void upsertProduct(Product product) {
-    final list = [...state.products];
-    final i = list.indexWhere((p) => p.id == product.id);
-    i >= 0 ? list[i] = product : list.add(product);
-    emit(state.copyWith(products: list));
-  }
+  Future<void> saveProduct(Product product, {required bool isNew}) => _repo.saveProduct(product, isNew: isNew);
 
   // Vendor
 
-  void confirmDelivery(String id) =>
-      emit(state.copyWith(deliveries: [for (final d in state.deliveries) d.id == id ? d.confirm() : d]));
-
-  void sendVendorInvoice(double amount) {
-    final last = state.vendorInvoices.map((i) => int.parse(i.id.split('-').last)).fold(0, (a, b) => a > b ? a : b);
-    final no = last + 1;
-    final invoice = VendorInvoice(id: 'INV-V-${no.toString().padLeft(4, '0')}', amount: amount, status: 'Sent');
-    emit(state.copyWith(vendorInvoices: [invoice, ...state.vendorInvoices]));
-  }
-
-  void requestVendorDetailsChange() => emit(state.copyWith(vendorDetailsPending: true));
-
-  void confirmVendorDetails() => emit(state.copyWith(vendorDetailsPending: false));
-
-  // helpers
-
-  void _updateOrder(String id, ShopOrder Function(ShopOrder) change) =>
-      emit(state.copyWith(orders: [for (final o in state.orders) o.id == id ? change(o) : o]));
-
-  List<double> _addToToday(double amount) => [...state.weekSales]..last += amount;
-
-  static String _orderId(int no) => 'TF-${no.toString().padLeft(4, '0')}';
-
-  static String _noteFor(OrderStage stage) => switch (stage) {
-    OrderStage.pending => 'Order received',
-    OrderStage.artwork => 'Artwork waiting for approval',
-    OrderStage.printing => 'Printing in progress',
-    OrderStage.ready => 'Ready for pickup',
-    OrderStage.done => 'Collected',
-  };
+  Future<void> confirmDelivery(String id) => _repo.confirmDelivery(id);
+  Future<void> sendVendorInvoice(double amount) => _repo.sendVendorInvoice(amount);
+  Future<void> requestVendorDetailsChange() => _repo.requestVendorDetailsChange();
+  Future<void> confirmVendorDetails(String vendorId) => _repo.confirmVendorDetails(vendorId);
 }

@@ -71,23 +71,27 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
     final result = await aiService.checkReceipt(
       sample,
       expectedAmount: order.total,
-      seenReferences: shop.state.seenReceiptRefs,
+      seenReferences: shop.state.receiptRefs,
     );
     if (!mounted) return;
-    shop.recordReceiptRef(sample.reference);
-    if (result.level == RiskLevel.high) {
-      shop.addIncident(
-        title: 'High-risk receipt',
-        detail: '${sample.label}: ${result.reasons.where((r) => !r.ok).map((r) => r.text).join('; ')}',
-        orderId: order.id,
-        kind: IncidentKind.receipt,
-      );
-      showSnack(context, 'High risk. Saved to incidents.');
-    }
     setState(() {
       _busy = false;
       _receipt = result;
     });
+    // Remember the reference so a reused receipt is caught next time.
+    await runAction(context, () => shop.recordReceiptRef(sample.reference, orderId: order.id));
+    if (result.level == RiskLevel.high && mounted) {
+      await runAction(
+        context,
+        () => shop.addIncident(
+          title: 'High-risk receipt',
+          detail: '${sample.label}: ${result.reasons.where((r) => !r.ok).map((r) => r.text).join('; ')}',
+          orderId: order.id,
+          kind: IncidentKind.receipt,
+        ),
+        done: 'High risk. Saved to incidents.',
+      );
+    }
   }
 
   Future<void> _checkQr(QrSample sample) async {
@@ -97,31 +101,36 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
     });
     final result = await aiService.checkQr(sample.payload, kShop);
     if (!mounted) return;
-    if (!result.ok) {
-      context.read<ShopCubit>().addIncident(
-        title: 'QR mismatch',
-        detail: 'Counter QR pays ${result.scannedPayee} (${result.scannedName}).',
-        orderId: '',
-        kind: IncidentKind.qr,
-      );
-      showSnack(context, 'QR does not match your shop. Saved to incidents.');
-    }
     setState(() {
       _busy = false;
       _qr = result;
     });
+    if (!result.ok) {
+      await runAction(
+        context,
+        () => context.read<ShopCubit>().addIncident(
+          title: 'QR mismatch',
+          detail: 'Counter QR pays ${result.scannedPayee} (${result.scannedName}).',
+          kind: IncidentKind.qr,
+        ),
+        done: 'QR does not match your shop. Saved to incidents.',
+      );
+    }
   }
 
-  void _flag() {
+  Future<void> _flag() async {
     final r = _receipt;
     if (r == null) return;
-    context.read<ShopCubit>().addIncident(
-      title: 'Receipt flagged by staff',
-      detail: '${_sample?.label ?? 'Receipt'} · ${r.level.label} · ref ${r.reference}',
-      orderId: _orderId ?? '',
-      kind: IncidentKind.receipt,
+    await runAction(
+      context,
+      () => context.read<ShopCubit>().addIncident(
+        title: 'Receipt flagged by staff',
+        detail: '${_sample?.label ?? 'Receipt'} · ${r.level.label} · ref ${r.reference}',
+        orderId: _orderId,
+        kind: IncidentKind.receipt,
+      ),
+      done: 'Flagged and saved to incidents.',
     );
-    showSnack(context, 'Flagged and saved to incidents.');
   }
 
   @override
@@ -222,10 +231,11 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
                         child: FilledButton.icon(
                           onPressed: _receipt == null
                               ? null
-                              : () {
-                                  context.read<ShopCubit>().markPaid(orderId);
-                                  showSnack(context, '#$orderId marked as paid after checking your bank app.');
-                                },
+                              : () => runAction(
+                                  context,
+                                  () => context.read<ShopCubit>().markPaid(orderId),
+                                  done: '#$orderId marked as paid after checking your bank app.',
+                                ),
                           icon: const Icon(Icons.check_circle),
                           label: const Text('Confirm in bank app'),
                         ),

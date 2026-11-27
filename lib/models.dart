@@ -1,8 +1,41 @@
-/// Data models shared by every role. These mirror the Firestore collections
-/// planned in the proposal (users, products, orders, documents, incidents).
+/// Data models shared by every role. They mirror the Supabase tables in
+/// supabase/migrations/001_schema.sql.
 library;
 
 enum Role { customer, owner, vendor }
+
+extension RoleLabel on Role {
+  String get label => switch (this) {
+    Role.customer => 'Customer',
+    Role.owner => 'Shop owner',
+    Role.vendor => 'Vendor',
+  };
+}
+
+class UserProfile {
+  const UserProfile({
+    required this.id,
+    required this.name,
+    required this.email,
+    required this.role,
+    this.proPlan = false,
+  });
+
+  final String id;
+  final String name;
+  final String email;
+  final Role role;
+  final bool proPlan;
+
+  String get initials {
+    final parts = name.split(' ').where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return email.isEmpty ? '?' : email[0].toUpperCase();
+    return parts.take(2).map((p) => p[0].toUpperCase()).join();
+  }
+
+  UserProfile copyWith({bool? proPlan}) =>
+      UserProfile(id: id, name: name, email: email, role: role, proPlan: proPlan ?? this.proPlan);
+}
 
 enum OrderStage { pending, artwork, printing, ready, done }
 
@@ -30,6 +63,7 @@ class ShopOrder {
     this.needsApproval = false,
     this.paid = false,
     this.paymentRef,
+    this.paidAt,
     this.shop = 'Kedai Cetak Maju',
   });
 
@@ -45,27 +79,35 @@ class ShopOrder {
   final bool needsApproval;
   final bool paid;
   final String? paymentRef;
+  final DateTime? paidAt;
   final DateTime created;
 
   double get total => subtotal + delivery + tax;
   bool get isActive => stage.index < OrderStage.ready.index;
 
-  ShopOrder copyWith({OrderStage? stage, bool? needsApproval, String? note, bool? paid, String? paymentRef}) =>
-      ShopOrder(
-        id: id,
-        title: title,
-        customer: customer,
-        shop: shop,
-        stage: stage ?? this.stage,
-        subtotal: subtotal,
-        delivery: delivery,
-        tax: tax,
-        note: note ?? this.note,
-        needsApproval: needsApproval ?? this.needsApproval,
-        paid: paid ?? this.paid,
-        paymentRef: paymentRef ?? this.paymentRef,
-        created: created,
-      );
+  ShopOrder copyWith({
+    OrderStage? stage,
+    bool? needsApproval,
+    String? note,
+    bool? paid,
+    String? paymentRef,
+    DateTime? paidAt,
+  }) => ShopOrder(
+    id: id,
+    title: title,
+    customer: customer,
+    shop: shop,
+    stage: stage ?? this.stage,
+    subtotal: subtotal,
+    delivery: delivery,
+    tax: tax,
+    note: note ?? this.note,
+    needsApproval: needsApproval ?? this.needsApproval,
+    paid: paid ?? this.paid,
+    paymentRef: paymentRef ?? this.paymentRef,
+    paidAt: paidAt ?? this.paidAt,
+    created: created,
+  );
 }
 
 class Product {
@@ -112,31 +154,47 @@ class Incident {
   final String id;
   final String title;
   final String detail;
+
+  /// Empty when the incident happened at the counter, not on an order.
   final String orderId;
   final DateTime time;
   final IncidentKind kind;
 }
 
-class CartItem {
-  const CartItem({required this.name, required this.spec, required this.qty, required this.unitPrice});
+/// Matte lamination surcharge per piece. The database uses the same value.
+const kLaminationPerPiece = 0.05;
 
+class CartItem {
+  const CartItem({
+    required this.productId,
+    required this.name,
+    required this.spec,
+    required this.qty,
+    required this.unitPrice,
+    this.lamination = false,
+  });
+
+  final String productId;
   final String name;
   final String spec;
   final int qty;
+  final bool lamination;
+
+  /// Product price per piece, without lamination.
   final double unitPrice;
 
-  double get total => qty * unitPrice;
+  double get total => qty * (unitPrice + (lamination ? kLaminationPerPiece : 0));
 }
 
 class Delivery {
-  const Delivery({required this.id, required this.description, required this.date, this.confirmed = false});
+  const Delivery({required this.id, required this.description, required this.dueOn, this.confirmed = false});
 
   final String id;
   final String description;
-  final String date;
+  final DateTime dueOn;
   final bool confirmed;
 
-  Delivery confirm() => Delivery(id: id, description: description, date: date, confirmed: true);
+  Delivery confirm() => Delivery(id: id, description: description, dueOn: dueOn, confirmed: true);
 }
 
 class VendorInvoice {
@@ -145,6 +203,16 @@ class VendorInvoice {
   final String id;
   final double amount;
   final String status;
+}
+
+class VendorAccount {
+  const VendorAccount({required this.vendorId, required this.companyName, this.detailsPending = false});
+
+  final String vendorId;
+  final String companyName;
+
+  /// True while changed bank details wait for the owner to confirm.
+  final bool detailsPending;
 }
 
 class Merchant {
