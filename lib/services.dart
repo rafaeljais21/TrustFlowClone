@@ -1,0 +1,303 @@
+/// Service interfaces for the parts that need a server.
+///
+/// In the final build these calls go to Firebase Cloud Functions, which hold
+/// the PayPal and AI API keys (the keys never ship inside the APK). The Demo
+/// classes below run locally so the whole app can be clicked through today.
+library;
+
+import 'dart:math';
+
+import 'models.dart';
+
+// ---------------------------------------------------------------- Payments
+
+class PaymentResult {
+  const PaymentResult({required this.success, required this.reference});
+
+  final bool success;
+  final String reference;
+}
+
+abstract class PaymentService {
+  Future<PaymentResult> pay({required double amount, required String description});
+}
+
+/// Stand-in for the Cloud Function that creates and captures a PayPal
+/// sandbox order. No real money moves.
+class DemoPaymentService implements PaymentService {
+  @override
+  Future<PaymentResult> pay({required double amount, required String description}) async {
+    await Future<void>.delayed(const Duration(milliseconds: 1400));
+    final id = Random().nextInt(0xFFFFFF).toRadixString(16).toUpperCase().padLeft(6, '0');
+    return PaymentResult(success: true, reference: 'PAYID-SBX-$id');
+  }
+}
+
+// ---------------------------------------------------------------- AI checks
+
+enum RiskLevel { low, check, high }
+
+extension RiskLevelLabel on RiskLevel {
+  String get label => switch (this) {
+    RiskLevel.low => 'Low risk',
+    RiskLevel.check => 'Check carefully',
+    RiskLevel.high => 'High risk',
+  };
+}
+
+class RiskReason {
+  const RiskReason(this.text, {this.ok = false});
+
+  final String text;
+  final bool ok;
+}
+
+class ReceiptCheckResult {
+  const ReceiptCheckResult({required this.level, required this.reasons, required this.score, required this.reference});
+
+  final RiskLevel level;
+  final List<RiskReason> reasons;
+
+  /// 0 = no warning signs, 1 = very likely fake.
+  final double score;
+  final String reference;
+}
+
+/// A payment screenshot, as the OCR step would read it.
+class SampleReceipt {
+  const SampleReceipt({
+    required this.label,
+    required this.description,
+    required this.reference,
+    required this.minutesFromOrder,
+    required this.statusText,
+    this.amountDelta = 0,
+    this.fontMismatch = false,
+  });
+
+  final String label;
+  final String description;
+  final String reference;
+  final int minutesFromOrder;
+  final String statusText;
+  final double amountDelta;
+  final bool fontMismatch;
+}
+
+/// Labelled test receipts for the demo (the team's own redacted examples
+/// replace these in the real test set).
+const sampleReceipts = [
+  SampleReceipt(
+    label: 'Clean transfer',
+    description: 'DuitNow transfer, correct amount, sent 4 min ago',
+    reference: 'DN2611271045',
+    minutesFromOrder: 4,
+    statusText: 'Successful',
+  ),
+  SampleReceipt(
+    label: 'Reused reference',
+    description: 'Same reference as an older receipt, sent hours earlier',
+    reference: 'DN2611220931',
+    minutesFromOrder: 95,
+    statusText: 'Successful',
+  ),
+  SampleReceipt(
+    label: 'Scheduled transfer',
+    description: 'Looks paid, but the transfer is only scheduled',
+    reference: 'DN2611271102',
+    minutesFromOrder: 2,
+    statusText: 'Scheduled',
+  ),
+  SampleReceipt(
+    label: 'Edited amount',
+    description: 'Amount digits were edited in a photo app',
+    reference: 'DN2611271110',
+    minutesFromOrder: 3,
+    statusText: 'Successful',
+    fontMismatch: true,
+  ),
+];
+
+class QrSample {
+  const QrSample(this.label, this.payload);
+
+  final String label;
+  final String payload;
+}
+
+const qrSamples = [
+  QrSample('Shop counter QR', 'DUITNOW|DN-6012-8843|Kedai Cetak Maju Sdn Bhd'),
+  QrSample('Sticker found on the table', 'DUITNOW|DN-7731-0042|AL TRADING ENTERPRISE'),
+];
+
+class QrCheckResult {
+  const QrCheckResult({
+    required this.scannedName,
+    required this.scannedPayee,
+    required this.nameMatches,
+    required this.payeeMatches,
+  });
+
+  final String scannedName;
+  final String scannedPayee;
+  final bool nameMatches;
+  final bool payeeMatches;
+
+  bool get ok => nameMatches && payeeMatches;
+}
+
+/// Fields the AI order intake pulls out of a messy chat message.
+class QuoteDraft {
+  const QuoteDraft({this.productId, this.qty, this.paper, this.deadline});
+
+  final String? productId;
+  final int? qty;
+  final String? paper;
+  final String? deadline;
+
+  int get filled => [productId, qty, paper, deadline].where((f) => f != null).length;
+}
+
+abstract class AiService {
+  Future<ReceiptCheckResult> checkReceipt(
+    SampleReceipt receipt, {
+    required double expectedAmount,
+    required Set<String> seenReferences,
+  });
+
+  Future<QrCheckResult> checkQr(String payload, Merchant registered);
+
+  Future<QuoteDraft> parseOrder(String text);
+}
+
+/// Local rules engine. The production version sends the OCR text to a Cloud
+/// Function, which adds a language-model explanation on top of these rules.
+class DemoAiService implements AiService {
+  @override
+  Future<ReceiptCheckResult> checkReceipt(
+    SampleReceipt receipt, {
+    required double expectedAmount,
+    required Set<String> seenReferences,
+  }) async {
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    final reasons = <RiskReason>[];
+    var warnings = 0;
+    var severe = false;
+
+    final amount = expectedAmount + receipt.amountDelta;
+    if ((amount - expectedAmount).abs() < 0.01) {
+      reasons.add(RiskReason('Amount matches order: ${rm(expectedAmount)}', ok: true));
+    } else {
+      severe = true;
+      reasons.add(RiskReason('Amount ${rm(amount)} does not match order ${rm(expectedAmount)}'));
+    }
+
+    if (seenReferences.contains(receipt.reference)) {
+      warnings++;
+      reasons.add(const RiskReason('Reference number appeared on 1 earlier receipt'));
+    } else {
+      reasons.add(const RiskReason('Reference number not seen before', ok: true));
+    }
+
+    if (receipt.minutesFromOrder.abs() > 30) {
+      warnings++;
+      reasons.add(const RiskReason('Time differs from expected payment window'));
+    }
+
+    if (!receipt.statusText.toLowerCase().contains('successful')) {
+      severe = true;
+      reasons.add(RiskReason('Status says "${receipt.statusText}", not "Successful"'));
+    }
+
+    if (receipt.fontMismatch) {
+      severe = true;
+      reasons.add(const RiskReason('Amount text looks different from the rest of the receipt'));
+    }
+
+    final level = severe
+        ? RiskLevel.high
+        : warnings > 0
+        ? RiskLevel.check
+        : RiskLevel.low;
+    final score = severe ? 0.9 : (warnings == 0 ? 0.15 : min(0.8, 0.3 + 0.15 * warnings));
+    return ReceiptCheckResult(level: level, reasons: reasons, score: score, reference: receipt.reference);
+  }
+
+  @override
+  Future<QrCheckResult> checkQr(String payload, Merchant registered) async {
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    final parts = payload.split('|');
+    final payee = parts.length > 1 ? parts[1].trim() : payload.trim();
+    final name = parts.length > 2 ? parts[2].trim() : '';
+    final byCode = payee.toUpperCase() == registered.code;
+    return QrCheckResult(
+      scannedName: byCode ? registered.name : (name.isEmpty ? 'Unknown merchant' : name),
+      scannedPayee: byCode ? registered.payeeId : payee,
+      nameMatches: byCode || name.toLowerCase() == registered.name.toLowerCase(),
+      payeeMatches: byCode || payee == registered.payeeId,
+    );
+  }
+
+  static const _productKeywords = {
+    'p-wedding': ['kahwin', 'wedding', 'jemputan', 'invite'],
+    'p-flyer': ['flyer', 'risalah', 'brochure'],
+    'p-banner': ['banner', 'bunting', 'roll-up', 'rollup'],
+    'p-bizcard': ['business card', 'kad nama', 'name card'],
+  };
+
+  static const _days = {
+    'isnin': 'Monday',
+    'monday': 'Monday',
+    'selasa': 'Tuesday',
+    'tuesday': 'Tuesday',
+    'rabu': 'Wednesday',
+    'wednesday': 'Wednesday',
+    'khamis': 'Thursday',
+    'thursday': 'Thursday',
+    'jumaat': 'Friday',
+    'friday': 'Friday',
+    'sabtu': 'Saturday',
+    'saturday': 'Saturday',
+    'ahad': 'Sunday',
+    'sunday': 'Sunday',
+    'esok': 'Tomorrow',
+    'tomorrow': 'Tomorrow',
+  };
+
+  @override
+  Future<QuoteDraft> parseOrder(String text) async {
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    final lower = text.toLowerCase();
+
+    String? productId;
+    for (final entry in _productKeywords.entries) {
+      if (entry.value.any(lower.contains)) {
+        productId = entry.key;
+        break;
+      }
+    }
+
+    // A quantity is a bare number: not part of "A6" and not a paper weight.
+    final qtyMatch = RegExp(r'(?<![a-z\d])(\d{1,6})(?!\d)(?!\s*gsm)').firstMatch(lower);
+    final paperMatch = RegExp(r'(\d{2,3})\s*gsm').firstMatch(lower);
+
+    String? deadline;
+    for (final entry in _days.entries) {
+      if (RegExp('\\b${entry.key}\\b').hasMatch(lower)) {
+        deadline = entry.value;
+        break;
+      }
+    }
+
+    return QuoteDraft(
+      productId: productId,
+      qty: qtyMatch == null ? null : int.parse(qtyMatch.group(1)!),
+      paper: paperMatch == null ? null : '${paperMatch.group(1)}gsm art card',
+      deadline: deadline,
+    );
+  }
+}
+
+/// Single place to swap the demo services for the Cloud Function clients.
+final PaymentService paymentService = DemoPaymentService();
+final AiService aiService = DemoAiService();

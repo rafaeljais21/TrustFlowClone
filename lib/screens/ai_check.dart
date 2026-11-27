@@ -1,0 +1,386 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../l10n.dart';
+import '../models.dart';
+import '../services.dart';
+import '../state/shop_cubit.dart';
+import '../widgets.dart';
+
+/// Screen 9: AI receipt and QR check at the counter (owner).
+class AiCheckScreen extends StatefulWidget {
+  const AiCheckScreen({super.key});
+
+  @override
+  State<AiCheckScreen> createState() => _AiCheckScreenState();
+}
+
+class _AiCheckScreenState extends State<AiCheckScreen> {
+  int _mode = 0; // 0 receipt, 1 shop QR
+  String? _orderId;
+  bool _busy = false;
+  ReceiptCheckResult? _receipt;
+  SampleReceipt? _sample;
+  QrCheckResult? _qr;
+
+  Future<void> _pickReceipt(String source) async {
+    final sample = await showModalBottomSheet<SampleReceipt>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                title: Text('Demo $source: choose a test receipt', style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: const Text('Labelled test images stand in for the camera.'),
+              ),
+              for (final s in sampleReceipts)
+                ListTile(
+                  leading: const Icon(Icons.receipt),
+                  title: Text(s.label),
+                  subtitle: Text(s.description),
+                  onTap: () => Navigator.pop(c, s),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (sample == null || !mounted) return;
+
+    final shop = context.read<ShopCubit>();
+    final order = shop.state.orders.firstWhere((o) => o.id == _orderId);
+    setState(() {
+      _busy = true;
+      _receipt = null;
+      _sample = sample;
+    });
+    final result = await aiService.checkReceipt(
+      sample,
+      expectedAmount: order.total,
+      seenReferences: shop.state.seenReceiptRefs,
+    );
+    if (!mounted) return;
+    shop.recordReceiptRef(sample.reference);
+    if (result.level == RiskLevel.high) {
+      shop.addIncident(
+        title: 'High-risk receipt',
+        detail: '${sample.label}: ${result.reasons.where((r) => !r.ok).map((r) => r.text).join('; ')}',
+        orderId: order.id,
+        kind: IncidentKind.receipt,
+      );
+      showSnack(context, 'High risk. Saved to incidents.');
+    }
+    setState(() {
+      _busy = false;
+      _receipt = result;
+    });
+  }
+
+  Future<void> _checkQr(QrSample sample) async {
+    setState(() {
+      _busy = true;
+      _qr = null;
+    });
+    final result = await aiService.checkQr(sample.payload, kShop);
+    if (!mounted) return;
+    if (!result.ok) {
+      context.read<ShopCubit>().addIncident(
+        title: 'QR mismatch',
+        detail: 'Counter QR pays ${result.scannedPayee} (${result.scannedName}).',
+        orderId: '—',
+        kind: IncidentKind.qr,
+      );
+      showSnack(context, 'QR does not match your shop. Saved to incidents.');
+    }
+    setState(() {
+      _busy = false;
+      _qr = result;
+    });
+  }
+
+  void _flag() {
+    final r = _receipt;
+    if (r == null) return;
+    context.read<ShopCubit>().addIncident(
+      title: 'Receipt flagged by staff',
+      detail: '${_sample?.label ?? 'Receipt'} · ${r.level.label} · ref ${r.reference}',
+      orderId: _orderId ?? '—',
+      kind: IncidentKind.receipt,
+    );
+    showSnack(context, 'Flagged and saved to incidents.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final orders = context.select<ShopCubit, List<ShopOrder>>((c) => c.state.orders);
+    final unpaid = orders.where((o) => o.stage != OrderStage.done).toList();
+    if (!unpaid.any((o) => o.id == _orderId)) {
+      _orderId = unpaid.any((o) => o.id == 'TF-0148') ? 'TF-0148' : (unpaid.isEmpty ? null : unpaid.first.id);
+    }
+
+    return Scaffold(
+      appBar: AppBar(title: Text(context.tr('Check payment', 'Semak bayaran'))),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              SegmentedButton<int>(
+                segments: const [
+                  ButtonSegment(value: 0, icon: Icon(Icons.receipt_long), label: Text('Receipt')),
+                  ButtonSegment(value: 1, icon: Icon(Icons.qr_code_2), label: Text('Shop QR')),
+                ],
+                selected: {_mode},
+                onSelectionChanged: (s) => setState(() => _mode = s.first),
+              ),
+              const SizedBox(height: 16),
+              if (_mode == 0) ...[
+                if (unpaid.isEmpty)
+                  const EmptyState(icon: Icons.receipt_long, title: 'No open orders to check')
+                else ...[
+                  DropdownButtonFormField<String>(
+                    key: ValueKey(_orderId),
+                    initialValue: _orderId,
+                    decoration: const InputDecoration(labelText: 'Payment is for order'),
+                    items: [
+                      for (final o in unpaid) DropdownMenuItem(value: o.id, child: Text('#${o.id} · ${rm(o.total)}')),
+                    ],
+                    onChanged: (v) => setState(() {
+                      _orderId = v;
+                      _receipt = null;
+                    }),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: t.colorScheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Row(
+                      children: [
+                        const _ReceiptThumb(),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              FilledButton.tonalIcon(
+                                onPressed: _busy ? null : () => _pickReceipt('camera'),
+                                icon: const Icon(Icons.photo_camera),
+                                label: const Text('Camera'),
+                              ),
+                              const SizedBox(height: 8),
+                              OutlinedButton.icon(
+                                onPressed: _busy ? null : () => _pickReceipt('gallery'),
+                                icon: const Icon(Icons.image),
+                                label: const Text('Gallery'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  if (_busy) const _Analysing() else if (_receipt != null) _RiskCard(result: _receipt!),
+                  const SizedBox(height: 8),
+                  Text(
+                    'AI gives a risk level, never proof. Confirm in your bank app before releasing the order.',
+                    style: t.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: _receipt == null
+                              ? null
+                              : () {
+                                  context.read<ShopCubit>().markPaid(_orderId!);
+                                  showSnack(context, 'Marked as paid after checking your bank app.');
+                                },
+                          icon: const Icon(Icons.check_circle),
+                          label: const Text('Confirmed in bank app'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: toneColors(context, Tone.danger).bg,
+                          foregroundColor: toneColors(context, Tone.danger).fg,
+                        ),
+                        onPressed: _receipt == null ? null : _flag,
+                        icon: const Icon(Icons.flag),
+                        label: const Text('Flag'),
+                      ),
+                    ],
+                  ),
+                ],
+              ] else ...[
+                Text(
+                  'QR Guard compares the payment QR at your counter with your registered account.',
+                  style: t.textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.verified_user),
+                    title: Text(kShop.name),
+                    subtitle: Text('Registered payee ${kShop.payeeId}'),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                for (final s in qrSamples)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: OutlinedButton.icon(
+                      onPressed: _busy ? null : () => _checkQr(s),
+                      icon: const Icon(Icons.qr_code_scanner),
+                      label: Text('Scan: ${s.label}'),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                if (_busy)
+                  const _Analysing()
+                else if (_qr != null)
+                  NoticeBar(
+                    text: _qr!.ok
+                        ? 'QR matches your registered account.'
+                        : 'QR pays ${_qr!.scannedName} (${_qr!.scannedPayee}). Replace the sticker now.',
+                    tone: _qr!.ok ? Tone.success : Tone.danger,
+                    icon: _qr!.ok ? Icons.check_circle : Icons.gpp_bad,
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ReceiptThumb extends StatelessWidget {
+  const _ReceiptThumb();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget line(double w, Color c) =>
+        Container(width: w, height: 6, margin: const EdgeInsets.only(bottom: 6), color: c);
+    return ExcludeSemantics(
+      child: Container(
+        width: 90,
+        height: 120,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            line(40, Colors.black26),
+            line(70, Colors.black12),
+            line(60, Colors.black12),
+            const SizedBox(height: 10),
+            line(70, const Color(0xFFFCE3B0)),
+            line(50, Colors.black12),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Analysing extends StatelessWidget {
+  const _Analysing();
+
+  @override
+  Widget build(BuildContext context) => const Card(
+    child: Padding(
+      padding: EdgeInsets.all(20),
+      child: Row(
+        children: [
+          SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 3)),
+          SizedBox(width: 16),
+          Expanded(child: Text('Reading the receipt and checking the rules…')),
+        ],
+      ),
+    ),
+  );
+}
+
+class _RiskCard extends StatelessWidget {
+  const _RiskCard({required this.result});
+
+  final ReceiptCheckResult result;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final tone = switch (result.level) {
+      RiskLevel.low => Tone.success,
+      RiskLevel.check => Tone.warning,
+      RiskLevel.high => Tone.danger,
+    };
+    final c = toneColors(context, tone);
+    return Semantics(
+      liveRegion: true,
+      child: Card(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: c.fg, width: 1.5),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('AI risk level', style: t.textTheme.bodySmall),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      result.level.label,
+                      style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, color: c.fg),
+                    ),
+                  ),
+                  const StatusChip(label: 'Not proof', tone: Tone.warning),
+                ],
+              ),
+              const SizedBox(height: 10),
+              LinearProgressIndicator(
+                value: result.score,
+                minHeight: 8,
+                borderRadius: BorderRadius.circular(4),
+                color: c.fg,
+                backgroundColor: c.bg,
+                semanticsLabel: 'Risk score',
+                semanticsValue: '${(result.score * 100).round()} percent',
+              ),
+              const SizedBox(height: 12),
+              for (final r in result.reasons)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        r.ok ? Icons.check_circle : Icons.warning_amber,
+                        size: 20,
+                        color: r.ok ? const Color(0xFF1E7B34) : toneColors(context, Tone.warning).fg,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(r.text, style: t.textTheme.bodyLarge)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
