@@ -5,7 +5,20 @@ const kPayPalYellow = Color(0xFFFFC439);
 
 /// One Material 3 colour scheme and text theme for the whole app.
 ThemeData buildTheme(Brightness brightness) {
-  final scheme = ColorScheme.fromSeed(seedColor: kBrandBlue, brightness: brightness);
+  // "fidelity" keeps the primary colour close to the brand blue in the mockups.
+  var scheme = ColorScheme.fromSeed(
+    seedColor: kBrandBlue,
+    brightness: brightness,
+    dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+  );
+  if (brightness == Brightness.light) {
+    // Pale blue containers, as in the mockups.
+    scheme = scheme.copyWith(
+      primary: kBrandBlue,
+      primaryContainer: const Color(0xFFD6E3FF),
+      onPrimaryContainer: const Color(0xFF0B2F63),
+    );
+  }
   final rounded12 = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
   return ThemeData(
     useMaterial3: true,

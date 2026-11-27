@@ -1,15 +1,15 @@
-/// Service interfaces for the parts that need a server.
+/// Services that will run on the server.
 ///
 /// In the final build these calls go to Firebase Cloud Functions, which hold
-/// the PayPal and AI API keys (the keys never ship inside the APK). The Demo
-/// classes below run locally so the whole app can be clicked through today.
+/// the PayPal and AI API keys so no key ships inside the APK. Until then the
+/// Local* classes below run the same logic on the phone.
 library;
 
 import 'dart:math';
 
 import 'models.dart';
 
-// ---------------------------------------------------------------- Payments
+// Payments
 
 class PaymentResult {
   const PaymentResult({required this.success, required this.reference});
@@ -22,9 +22,8 @@ abstract class PaymentService {
   Future<PaymentResult> pay({required double amount, required String description});
 }
 
-/// Stand-in for the Cloud Function that creates and captures a PayPal
-/// sandbox order. No real money moves.
-class DemoPaymentService implements PaymentService {
+/// Simulates the PayPal sandbox create-and-capture flow. No money moves.
+class LocalPaymentService implements PaymentService {
   @override
   Future<PaymentResult> pay({required double amount, required String description}) async {
     await Future<void>.delayed(const Duration(milliseconds: 1400));
@@ -33,7 +32,7 @@ class DemoPaymentService implements PaymentService {
   }
 }
 
-// ---------------------------------------------------------------- AI checks
+// AI checks
 
 enum RiskLevel { low, check, high }
 
@@ -84,8 +83,8 @@ class SampleReceipt {
   final bool fontMismatch;
 }
 
-/// Labelled test receipts for the demo (the team's own redacted examples
-/// replace these in the real test set).
+/// Labelled test receipts. The team's own redacted receipts are added to this
+/// set for the precision and recall measurement.
 const sampleReceipts = [
   SampleReceipt(
     label: 'Clean transfer',
@@ -170,9 +169,9 @@ abstract class AiService {
   Future<QuoteDraft> parseOrder(String text);
 }
 
-/// Local rules engine. The production version sends the OCR text to a Cloud
-/// Function, which adds a language-model explanation on top of these rules.
-class DemoAiService implements AiService {
+/// Rules engine that runs on the phone. The server version sends the OCR text
+/// to a Cloud Function, which adds a language-model explanation on top.
+class LocalAiService implements AiService {
   @override
   Future<ReceiptCheckResult> checkReceipt(
     SampleReceipt receipt, {
@@ -298,6 +297,6 @@ class DemoAiService implements AiService {
   }
 }
 
-/// Single place to swap the demo services for the Cloud Function clients.
-final PaymentService paymentService = DemoPaymentService();
-final AiService aiService = DemoAiService();
+/// Swap these for the Cloud Function clients when the backend is ready.
+final PaymentService paymentService = LocalPaymentService();
+final AiService aiService = LocalAiService();

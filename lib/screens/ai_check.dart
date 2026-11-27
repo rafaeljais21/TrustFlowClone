@@ -7,7 +7,7 @@ import '../services.dart';
 import '../state/shop_cubit.dart';
 import '../widgets.dart';
 
-/// Screen 9: AI receipt and QR check at the counter (owner).
+/// Screen 9: AI receipt and QR check at the counter.
 class AiCheckScreen extends StatefulWidget {
   const AiCheckScreen({super.key});
 
@@ -23,7 +23,14 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
   SampleReceipt? _sample;
   QrCheckResult? _qr;
 
-  Future<void> _pickReceipt(String source) async {
+  /// The order the payment is for: the owner's pick, or a sensible default.
+  String? _selectedOrder(List<ShopOrder> open) {
+    if (open.any((o) => o.id == _orderId)) return _orderId;
+    if (open.any((o) => o.id == 'TF-0148')) return 'TF-0148';
+    return open.isEmpty ? null : open.first.id;
+  }
+
+  Future<void> _pickReceipt(String orderId, String source) async {
     final sample = await showModalBottomSheet<SampleReceipt>(
       context: context,
       showDragHandle: true,
@@ -33,8 +40,11 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                title: Text('Demo $source: choose a test receipt', style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: const Text('Labelled test images stand in for the camera.'),
+                title: Text(
+                  source == 'camera' ? 'Choose a receipt to scan' : 'Choose a receipt from the gallery',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: const Text('Labelled test receipts from the evaluation set'),
               ),
               for (final s in sampleReceipts)
                 ListTile(
@@ -51,8 +61,9 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
     if (sample == null || !mounted) return;
 
     final shop = context.read<ShopCubit>();
-    final order = shop.state.orders.firstWhere((o) => o.id == _orderId);
+    final order = shop.state.orders.firstWhere((o) => o.id == orderId);
     setState(() {
+      _orderId = orderId;
       _busy = true;
       _receipt = null;
       _sample = sample;
@@ -90,7 +101,7 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
       context.read<ShopCubit>().addIncident(
         title: 'QR mismatch',
         detail: 'Counter QR pays ${result.scannedPayee} (${result.scannedName}).',
-        orderId: '—',
+        orderId: '',
         kind: IncidentKind.qr,
       );
       showSnack(context, 'QR does not match your shop. Saved to incidents.');
@@ -107,7 +118,7 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
     context.read<ShopCubit>().addIncident(
       title: 'Receipt flagged by staff',
       detail: '${_sample?.label ?? 'Receipt'} · ${r.level.label} · ref ${r.reference}',
-      orderId: _orderId ?? '—',
+      orderId: _orderId ?? '',
       kind: IncidentKind.receipt,
     );
     showSnack(context, 'Flagged and saved to incidents.');
@@ -117,10 +128,8 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final orders = context.select<ShopCubit, List<ShopOrder>>((c) => c.state.orders);
-    final unpaid = orders.where((o) => o.stage != OrderStage.done).toList();
-    if (!unpaid.any((o) => o.id == _orderId)) {
-      _orderId = unpaid.any((o) => o.id == 'TF-0148') ? 'TF-0148' : (unpaid.isEmpty ? null : unpaid.first.id);
-    }
+    final open = orders.where((o) => o.stage != OrderStage.done).toList();
+    final orderId = _selectedOrder(open);
 
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('Check payment', 'Semak bayaran'))),
@@ -130,25 +139,30 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              SegmentedButton<int>(
-                segments: const [
-                  ButtonSegment(value: 0, icon: Icon(Icons.receipt_long), label: Text('Receipt')),
-                  ButtonSegment(value: 1, icon: Icon(Icons.qr_code_2), label: Text('Shop QR')),
+              PillTabs<int>(
+                tabs: const [
+                  PillTab(0, 'Receipt', icon: Icons.receipt_long),
+                  PillTab(1, 'Shop QR', icon: Icons.qr_code_2),
                 ],
-                selected: {_mode},
-                onSelectionChanged: (s) => setState(() => _mode = s.first),
+                selected: _mode,
+                onChanged: (v) => setState(() => _mode = v),
               ),
               const SizedBox(height: 16),
               if (_mode == 0) ...[
-                if (unpaid.isEmpty)
+                if (orderId == null)
                   const EmptyState(icon: Icons.receipt_long, title: 'No open orders to check')
                 else ...[
                   DropdownButtonFormField<String>(
-                    key: ValueKey(_orderId),
-                    initialValue: _orderId,
+                    key: ValueKey(orderId),
+                    initialValue: orderId,
+                    isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Payment is for order'),
                     items: [
-                      for (final o in unpaid) DropdownMenuItem(value: o.id, child: Text('#${o.id} · ${rm(o.total)}')),
+                      for (final o in open)
+                        DropdownMenuItem(
+                          value: o.id,
+                          child: Text('#${o.id} · ${rm(o.total)}', overflow: TextOverflow.ellipsis),
+                        ),
                     ],
                     onChanged: (v) => setState(() {
                       _orderId = v;
@@ -171,13 +185,13 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               FilledButton.tonalIcon(
-                                onPressed: _busy ? null : () => _pickReceipt('camera'),
+                                onPressed: _busy ? null : () => _pickReceipt(orderId, 'camera'),
                                 icon: const Icon(Icons.photo_camera),
                                 label: const Text('Camera'),
                               ),
                               const SizedBox(height: 8),
                               OutlinedButton.icon(
-                                onPressed: _busy ? null : () => _pickReceipt('gallery'),
+                                onPressed: _busy ? null : () => _pickReceipt(orderId, 'gallery'),
                                 icon: const Icon(Icons.image),
                                 label: const Text('Gallery'),
                               ),
@@ -188,7 +202,14 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  if (_busy) const _Analysing() else if (_receipt != null) _RiskCard(result: _receipt!),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 250),
+                    child: _busy
+                        ? const _Analysing()
+                        : _receipt != null
+                        ? _RiskCard(key: ValueKey(_receipt), result: _receipt!)
+                        : const SizedBox.shrink(),
+                  ),
                   const SizedBox(height: 8),
                   Text(
                     'AI gives a risk level, never proof. Confirm in your bank app before releasing the order.',
@@ -202,11 +223,11 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
                           onPressed: _receipt == null
                               ? null
                               : () {
-                                  context.read<ShopCubit>().markPaid(_orderId!);
-                                  showSnack(context, 'Marked as paid after checking your bank app.');
+                                  context.read<ShopCubit>().markPaid(orderId);
+                                  showSnack(context, '#$orderId marked as paid after checking your bank app.');
                                 },
                           icon: const Icon(Icons.check_circle),
-                          label: const Text('Confirmed in bank app'),
+                          label: const Text('Confirm in bank app'),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -313,7 +334,7 @@ class _Analysing extends StatelessWidget {
 }
 
 class _RiskCard extends StatelessWidget {
-  const _RiskCard({required this.result});
+  const _RiskCard({super.key, required this.result});
 
   final ReceiptCheckResult result;
 
@@ -358,7 +379,7 @@ class _RiskCard extends StatelessWidget {
                 color: c.fg,
                 backgroundColor: c.bg,
                 semanticsLabel: 'Risk score',
-                semanticsValue: '${(result.score * 100).round()} percent',
+                semanticsValue: '${(result.score * 100).round()}',
               ),
               const SizedBox(height: 12),
               for (final r in result.reasons)

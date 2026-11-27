@@ -7,7 +7,7 @@ import 'package:trustflow/services.dart';
 void main() {
   group('AI order intake', () {
     test('reads a Bahasa Melayu WhatsApp order', () async {
-      final draft = await DemoAiService().parseOrder(
+      final draft = await LocalAiService().parseOrder(
         'Bos, nak cetak 200 kad kahwin A6, kertas 300gsm, siap sebelum Khamis ye',
       );
       expect(draft.productId, 'p-wedding');
@@ -19,7 +19,7 @@ void main() {
   });
 
   group('Receipt check', () {
-    final ai = DemoAiService();
+    final ai = LocalAiService();
 
     test('clean receipt is low risk', () async {
       final r = await ai.checkReceipt(sampleReceipts[0], expectedAmount: 215, seenReferences: {});
@@ -39,7 +39,7 @@ void main() {
 
   group('QR Guard', () {
     test('matches the registered shop and catches a swapped sticker', () async {
-      final ai = DemoAiService();
+      final ai = LocalAiService();
       expect((await ai.checkQr(qrSamples[0].payload, kShop)).ok, isTrue);
       expect((await ai.checkQr(qrSamples[1].payload, kShop)).ok, isFalse);
       expect((await ai.checkQr('CODE|KCM-PR-001', kShop)).ok, isTrue);

@@ -6,7 +6,7 @@ import '../models.dart';
 import '../state/shop_cubit.dart';
 import '../widgets.dart';
 
-/// Screen 11: Vendor portal (deliveries tab).
+/// Screen 11: vendor portal, deliveries tab.
 class VendorPortalScreen extends StatelessWidget {
   const VendorPortalScreen({super.key});
 
@@ -16,7 +16,8 @@ class VendorPortalScreen extends StatelessWidget {
       builder: (c) => AlertDialog(
         title: const Text('Change payment details?'),
         content: const Text(
-          'For safety, the shop owner must confirm a new bank account before paying it. Payments stay on the old account until then.',
+          'For safety, the shop owner must confirm a new bank account before paying it. '
+          'Payments stay on the old account until then.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
@@ -137,27 +138,18 @@ class VendorInvoicesScreen extends StatelessWidget {
   const VendorInvoicesScreen({super.key});
 
   Future<void> _newInvoice(BuildContext context) async {
-    final ctrl = TextEditingController();
-    final amount = await showDialog<double>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('New e-invoice'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(labelText: 'Amount (RM)', prefixText: 'RM '),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(c, double.tryParse(ctrl.text)), child: const Text('Send')),
-        ],
-      ),
+    final text = await promptForText(
+      context,
+      title: 'New e-invoice',
+      label: 'Amount',
+      prefix: 'RM ',
+      action: 'Send',
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
     );
-    ctrl.dispose();
-    if (!context.mounted) return;
+    if (text == null || !context.mounted) return;
+    final amount = double.tryParse(text);
     if (amount == null || amount <= 0) {
-      if (amount != null) showSnack(context, 'Enter an amount above zero.');
+      showSnack(context, 'Enter an amount above zero.');
       return;
     }
     context.read<ShopCubit>().sendVendorInvoice(amount);

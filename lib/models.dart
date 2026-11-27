@@ -164,11 +164,15 @@ const kShop = Merchant(
   area: 'Parit Raja, Batu Pahat',
 );
 
-/// Formats ringgit with thousands separators: `rm(1240)` → `RM 1,240.00`.
+final _thousands = RegExp(r'\B(?=(\d{3})+(?!\d))');
+
+/// Whole number with thousands separators: `count(1800)` → `1,800`.
+String count(int value) => value.toString().replaceAllMapped(_thousands, (_) => ',');
+
+/// Ringgit with thousands separators: `rm(1240)` → `RM 1,240.00`.
 String rm(num value, {bool decimals = true}) {
-  final fixed = value.toStringAsFixed(decimals ? 2 : 0);
-  final parts = fixed.split('.');
-  final whole = parts[0].replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+  final parts = value.toStringAsFixed(decimals ? 2 : 0).split('.');
+  final whole = parts[0].replaceAllMapped(_thousands, (_) => ',');
   return 'RM $whole${parts.length > 1 ? '.${parts[1]}' : ''}';
 }
 

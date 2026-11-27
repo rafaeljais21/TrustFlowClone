@@ -7,7 +7,7 @@ import '../services.dart';
 import '../state/shop_cubit.dart';
 import '../widgets.dart';
 
-/// Screen 7: Verify shop by QR (QR Guard, customer side).
+/// Screen 7: customer checks the shop's payment QR before paying (QR Guard).
 class VerifyShopScreen extends StatefulWidget {
   const VerifyShopScreen({super.key});
 
@@ -32,7 +32,8 @@ class _VerifyShopScreenState extends State<VerifyShopScreen> {
     });
   }
 
-  /// No camera plugin yet: pick one of the demo QR codes instead.
+  /// Camera scanning is not wired up yet, so the user picks one of the test
+  /// QR codes from the evaluation set.
   Future<void> _scan() async {
     final payload = await showModalBottomSheet<String>(
       context: context,
@@ -42,7 +43,8 @@ class _VerifyShopScreenState extends State<VerifyShopScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const ListTile(
-              title: Text('Demo scan: choose a QR', style: TextStyle(fontWeight: FontWeight.w600)),
+              title: Text('Choose a QR to scan', style: TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text('Test QR codes from the evaluation set'),
             ),
             for (final s in qrSamples)
               ListTile(
@@ -59,25 +61,15 @@ class _VerifyShopScreenState extends State<VerifyShopScreen> {
   }
 
   Future<void> _enterCode() async {
-    final ctrl = TextEditingController();
-    final code = await showDialog<String>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Enter shop code'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(labelText: 'Code printed under the QR', hintText: 'e.g. KCM-PR-001'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(c, ctrl.text), child: const Text('Check')),
-        ],
-      ),
+    final code = await promptForText(
+      context,
+      title: 'Enter shop code',
+      label: 'Code printed under the QR',
+      hint: 'e.g. KCM-PR-001',
+      action: 'Check',
+      capitalization: TextCapitalization.characters,
     );
-    ctrl.dispose();
-    if (code != null && code.trim().isNotEmpty) await _check('CODE|${code.trim()}');
+    if (code != null && code.isNotEmpty) await _check('CODE|$code');
   }
 
   void _report() {
@@ -87,7 +79,7 @@ class _VerifyShopScreenState extends State<VerifyShopScreen> {
       detail: r == null
           ? 'Customer reported a suspicious QR at the counter.'
           : 'Customer scanned payee ${r.scannedPayee} (${r.scannedName}).',
-      orderId: '—',
+      orderId: '',
       kind: IncidentKind.qr,
     );
     showSnack(context, 'Reported to the shop owner. Do not pay with this QR.');
@@ -130,7 +122,7 @@ class _VerifyShopScreenState extends State<VerifyShopScreen> {
                             right: 0,
                             bottom: 20,
                             child: Text(
-                              'Point at the shop payment QR\n(tap to scan in demo)',
+                              'Point at the shop payment QR\nTap to scan',
                               textAlign: TextAlign.center,
                               style: TextStyle(color: Colors.white),
                             ),
@@ -142,6 +134,12 @@ class _VerifyShopScreenState extends State<VerifyShopScreen> {
                 ),
               ),
               const SizedBox(height: 16),
+              if (r == null && !_checking)
+                const NoticeBar(
+                  text: 'Scan the shop QR before you pay. TrustFlow checks it belongs to the registered shop.',
+                  tone: Tone.info,
+                  icon: Icons.info_outline,
+                ),
               if (r != null)
                 Card(
                   shape: RoundedRectangleBorder(
@@ -160,11 +158,13 @@ class _VerifyShopScreenState extends State<VerifyShopScreen> {
                               color: r.ok ? const Color(0xFF1E7B34) : t.colorScheme.error,
                             ),
                             const SizedBox(width: 8),
-                            Text(
-                              r.ok ? 'Registered merchant' : 'Do not pay: QR does not match',
-                              style: t.textTheme.titleMedium?.copyWith(
-                                color: r.ok ? const Color(0xFF1E7B34) : t.colorScheme.error,
-                                fontWeight: FontWeight.w700,
+                            Expanded(
+                              child: Text(
+                                r.ok ? 'Registered merchant' : 'Do not pay: QR does not match',
+                                style: t.textTheme.titleMedium?.copyWith(
+                                  color: r.ok ? const Color(0xFF1E7B34) : t.colorScheme.error,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ],

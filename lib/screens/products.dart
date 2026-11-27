@@ -102,20 +102,21 @@ class _ProductsScreenState extends State<ProductsScreen> {
                             ],
                           ),
                           const SizedBox(height: 10),
-                          LinearProgressIndicator(
-                            value: (p.stock / (p.reorderAt * 6)).clamp(0.02, 1.0),
-                            minHeight: 6,
-                            borderRadius: BorderRadius.circular(3),
-                            color: p.isLow ? const Color(0xFFB3261E) : t.colorScheme.primary,
-                            backgroundColor: t.colorScheme.surfaceContainerHighest,
-                            semanticsLabel: 'Stock level',
-                            semanticsValue: '${p.stock} ${p.stockUnit} left',
+                          // The bar is full at six times the reorder level.
+                          ExcludeSemantics(
+                            child: LinearProgressIndicator(
+                              value: (p.stock / (p.reorderAt * 6)).clamp(0.02, 1.0),
+                              minHeight: 6,
+                              borderRadius: BorderRadius.circular(3),
+                              color: p.isLow ? const Color(0xFFB3261E) : t.colorScheme.primary,
+                              backgroundColor: t.colorScheme.surfaceContainerHighest,
+                            ),
                           ),
                           const SizedBox(height: 8),
                           Text(
                             p.isLow
-                                ? '${p.stock} ${p.stockUnit} left · reorder at ${p.reorderAt}'
-                                : '${p.stock} ${p.stockUnit} left',
+                                ? '${count(p.stock)} ${p.stockUnit} left · reorder at ${count(p.reorderAt)}'
+                                : '${count(p.stock)} ${p.stockUnit} left',
                             style: t.textTheme.bodySmall,
                           ),
                         ],

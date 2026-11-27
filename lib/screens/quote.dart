@@ -39,6 +39,11 @@ class _QuoteScreenState extends State<QuoteScreen> {
     super.dispose();
   }
 
+  void _openCheckout() {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CheckoutScreen()));
+  }
+
   Future<void> _fillWithAi() async {
     if (_intake.text.trim().isEmpty) return;
     setState(() => _parsing = true);
@@ -72,8 +77,7 @@ class _QuoteScreenState extends State<QuoteScreen> {
         actions: [
           IconButton(
             tooltip: 'Cart, $cartCount items',
-            onPressed: () =>
-                Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CheckoutScreen())),
+            onPressed: _openCheckout,
             icon: Badge(
               isLabelVisible: cartCount > 0,
               label: Text('$cartCount'),
@@ -102,9 +106,11 @@ class _QuoteScreenState extends State<QuoteScreen> {
                       children: [
                         Icon(Icons.auto_awesome, color: t.colorScheme.onPrimaryContainer),
                         const SizedBox(width: 8),
-                        Text(
-                          context.tr('AI order intake', 'Pengambilan pesanan AI'),
-                          style: t.textTheme.titleMedium?.copyWith(color: t.colorScheme.onPrimaryContainer),
+                        Expanded(
+                          child: Text(
+                            context.tr('AI order intake', 'Pengambilan pesanan AI'),
+                            style: t.textTheme.titleMedium?.copyWith(color: t.colorScheme.onPrimaryContainer),
+                          ),
                         ),
                       ],
                     ),
@@ -114,12 +120,14 @@ class _QuoteScreenState extends State<QuoteScreen> {
                       minLines: 2,
                       maxLines: 4,
                       decoration: InputDecoration(
-                        labelText: context.tr(
-                          'Paste or type the order (BM or English)',
-                          'Tampal atau taip pesanan (BM atau Inggeris)',
-                        ),
+                        labelText: context.tr('Pasted from WhatsApp', 'Ditampal dari WhatsApp'),
+                        hintText: context.tr('Paste or type the order in BM or English', 'Tampal atau taip pesanan'),
                         filled: true,
                         fillColor: t.colorScheme.surface,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -160,7 +168,8 @@ class _QuoteScreenState extends State<QuoteScreen> {
               Text(context.tr('Catalog', 'Katalog'), style: t.textTheme.titleMedium),
               const SizedBox(height: 8),
               SizedBox(
-                height: 92,
+                // Grows with the text size setting so the cards never clip.
+                height: MediaQuery.textScalerOf(context).scale(54) + 34,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   itemCount: products.length,
@@ -169,7 +178,7 @@ class _QuoteScreenState extends State<QuoteScreen> {
                     final p = products[i];
                     final selected = p.id == _productId;
                     return SizedBox(
-                      width: 150,
+                      width: 160,
                       child: Card(
                         color: selected ? t.colorScheme.secondaryContainer : null,
                         child: InkWell(
@@ -188,7 +197,12 @@ class _QuoteScreenState extends State<QuoteScreen> {
                                   style: t.textTheme.titleSmall,
                                 ),
                                 const SizedBox(height: 4),
-                                Text('${rm(p.unitPrice)} / pc', style: t.textTheme.bodySmall),
+                                Text(
+                                  '${rm(p.unitPrice)} / pc',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: t.textTheme.bodySmall,
+                                ),
                               ],
                             ),
                           ),
@@ -202,8 +216,15 @@ class _QuoteScreenState extends State<QuoteScreen> {
               DropdownButtonFormField<String>(
                 key: ValueKey(_productId),
                 initialValue: _productId,
+                isExpanded: true,
                 decoration: InputDecoration(labelText: context.tr('Product', 'Produk')),
-                items: [for (final p in products) DropdownMenuItem(value: p.id, child: Text(p.name))],
+                items: [
+                  for (final p in products)
+                    DropdownMenuItem(
+                      value: p.id,
+                      child: Text(p.name, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
                 onChanged: (v) => setState(() => _productId = v ?? _productId),
               ),
               const SizedBox(height: 12),
@@ -292,12 +313,7 @@ class _QuoteScreenState extends State<QuoteScreen> {
                               showSnack(
                                 context,
                                 'Added to cart.',
-                                action: SnackBarAction(
-                                  label: 'Checkout',
-                                  onPressed: () =>
-                                      Navigator.of(context)
-                                          .push(MaterialPageRoute<void>(builder: (_) => const CheckoutScreen())),
-                                ),
+                                action: SnackBarAction(label: 'Checkout', onPressed: _openCheckout),
                               );
                             },
                       icon: const Icon(Icons.add_shopping_cart),
@@ -311,10 +327,12 @@ class _QuoteScreenState extends State<QuoteScreen> {
                 Semantics(
                   label: 'Sponsored banner',
                   child: Card(
-                    color: t.colorScheme.tertiaryContainer,
+                    color: toneColors(context, Tone.warning).bg,
                     child: ListTile(
-                      leading: Icon(Icons.campaign, color: t.colorScheme.onTertiaryContainer),
-                      title: const Text('Paper Supplies Sdn Bhd'),
+                      textColor: toneColors(context, Tone.warning).fg,
+                      iconColor: toneColors(context, Tone.warning).fg,
+                      leading: const Icon(Icons.campaign),
+                      title: const Text('Paper Supplies Sdn Bhd', style: TextStyle(fontWeight: FontWeight.w600)),
                       subtitle: const Text('Sponsored · 10% off art card this month'),
                     ),
                   ),

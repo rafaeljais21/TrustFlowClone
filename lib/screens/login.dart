@@ -203,7 +203,10 @@ class _LoginScreenState extends State<LoginScreen> {
                               Align(
                                 alignment: Alignment.centerLeft,
                                 child: TextButton(
-                                  onPressed: () => showSnack(context, 'Password reset link sent (demo)'),
+                                  onPressed: () => showSnack(
+                                    context,
+                                    'Password reset opens once accounts are connected to Firebase.',
+                                  ),
                                   child: Text(context.tr('Forgot password?', 'Lupa kata laluan?')),
                                 ),
                               ),
@@ -247,7 +250,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     children: [
                       Text(context.tr('New to TrustFlow?', 'Baru di TrustFlow?')),
                       TextButton(
-                        onPressed: () => showSnack(context, 'Sign-up opens once Firebase Auth is connected.'),
+                        onPressed: () => showSnack(context, 'Sign-up opens once accounts are connected to Firebase.'),
                         child: Text(context.tr('Create account', 'Daftar akaun')),
                       ),
                     ],
@@ -257,7 +260,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     children: [
                       Icon(Icons.lock, size: 14, color: t.colorScheme.onSurfaceVariant),
                       const SizedBox(width: 4),
-                      Text('Secured with Firebase Auth', style: t.textTheme.bodySmall),
+                      Flexible(child: Text('Secured with Firebase Auth', style: t.textTheme.bodySmall)),
                     ],
                   ),
                 ],

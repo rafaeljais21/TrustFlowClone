@@ -54,8 +54,8 @@ class AppState {
 class AppCubit extends Cubit<AppState> {
   AppCubit() : super(const AppState());
 
-  /// Demo sign-in. Replace with Firebase Auth; the role then comes from the
-  /// user's Firestore profile instead of the picker.
+  /// Local sign-in for the prototype. With Firebase Auth the role will come
+  /// from the user's Firestore profile instead of the picker.
   void login(Role role, String email) =>
       emit(state.copyWith(loggedIn: true, role: role, email: email.trim(), name: _nameFrom(email)));
 
@@ -66,9 +66,13 @@ class AppCubit extends Cubit<AppState> {
   void setMalay(bool value) => emit(state.copyWith(malay: value));
   void setProPlan(bool value) => emit(state.copyWith(proPlan: value));
 
+  static const _knownUsers = {'harrish@example.com': 'Harrish Govind'};
+
+  /// Display name for the profile screen, e.g. "siti.aminah@x.com" -> "Siti Aminah".
   static String _nameFrom(String email) {
+    final known = _knownUsers[email.trim().toLowerCase()];
+    if (known != null) return known;
     final local = email.trim().split('@').first;
-    if (local.toLowerCase() == 'harrish') return 'Harrish Govind';
     final parts = local.split(RegExp(r'[._\-\d]+')).where((p) => p.isNotEmpty);
     if (parts.isEmpty) return 'TrustFlow user';
     return parts.map((p) => p[0].toUpperCase() + p.substring(1)).join(' ');

@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../l10n.dart';
 import '../models.dart';
+import '../pdf_documents.dart';
 import '../services.dart';
 import '../state/app_cubit.dart';
 import '../state/shop_cubit.dart';
@@ -11,7 +12,7 @@ import '../widgets.dart';
 import 'documents.dart';
 import 'map.dart';
 
-/// Screen 5: Cart and checkout (PayPal sandbox).
+/// Screen 5: cart and checkout through PayPal sandbox.
 class CheckoutScreen extends StatefulWidget {
   const CheckoutScreen({super.key});
 
@@ -77,7 +78,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               Navigator.of(dialogContext).pop();
               navigator.pushReplacement(
                 MaterialPageRoute<void>(
-                  builder: (_) => DocumentsScreen(orderId: order.id, initialTab: order.paid ? 2 : 0),
+                  builder: (_) =>
+                      DocumentsScreen(orderId: order.id, initialType: order.paid ? DocType.receipt : DocType.quotation),
                 ),
               );
             },
@@ -178,12 +180,19 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                             const Divider(height: 20),
                             Row(
                               children: [
-                                Expanded(child: Text('Total', style: t.textTheme.titleMedium)),
-                                Text(
-                                  rm(total),
-                                  style: t.textTheme.headlineSmall?.copyWith(
-                                    color: t.colorScheme.primary,
-                                    fontWeight: FontWeight.w700,
+                                Text('Total', style: t.textTheme.titleMedium),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerRight,
+                                    child: Text(
+                                      rm(total),
+                                      style: t.textTheme.headlineSmall?.copyWith(
+                                        color: t.colorScheme.primary,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ],
@@ -216,37 +225,59 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 24),
-                    Row(
+                  ],
+                ),
+              ),
+            ),
+      bottomNavigationBar: cart.isEmpty
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 528),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Icon(Icons.lock, size: 16, color: t.colorScheme.onSurfaceVariant),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            'Payment handled by PayPal. Keys never stored in the app.',
-                            style: t.textTheme.bodySmall,
+                        Row(
+                          children: [
+                            Icon(Icons.lock, size: 16, color: t.colorScheme.onSurfaceVariant),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Payment handled by PayPal. Keys never stored in the app.',
+                                style: t.textTheme.bodySmall,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        FilledButton.icon(
+                          style: _method == 'paypal'
+                              ? FilledButton.styleFrom(
+                                  backgroundColor: kPayPalYellow,
+                                  foregroundColor: Colors.black,
+                                  minimumSize: const Size.fromHeight(52),
+                                )
+                              : FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                          onPressed: _paying ? null : () => _pay(total),
+                          icon: _paying
+                              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                              : const Icon(Icons.credit_card),
+                          label: Text(
+                            _paying
+                                ? 'Connecting to PayPal sandbox…'
+                                : _method == 'paypal'
+                                ? 'Pay ${rm(total)} with PayPal'
+                                : 'Place order, pay at shop',
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    FilledButton.icon(
-                      style: _method == 'paypal'
-                          ? FilledButton.styleFrom(backgroundColor: kPayPalYellow, foregroundColor: Colors.black)
-                          : null,
-                      onPressed: _paying ? null : () => _pay(total),
-                      icon: _paying
-                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Icon(Icons.credit_card),
-                      label: Text(
-                        _paying
-                            ? 'Connecting to PayPal sandbox…'
-                            : _method == 'paypal'
-                            ? 'Pay ${rm(total)} with PayPal'
-                            : 'Place order, pay at shop',
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),

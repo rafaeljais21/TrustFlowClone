@@ -1,6 +1,5 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import 'models.dart';
 
@@ -222,20 +221,28 @@ class KeyValueRow extends StatelessWidget {
     final style = (large ? t.titleLarge : t.bodyLarge)?.copyWith(fontWeight: bold ? FontWeight.w700 : null);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Expanded(child: Text(label, style: bold ? style : t.bodyLarge)),
-          Text(value, style: style),
-        ],
+      child: LayoutBuilder(
+        // The value keeps its natural width but never takes more than 60%,
+        // so long seller names wrap instead of pushing off screen.
+        builder: (context, c) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: Text(label, style: bold ? style : t.bodyLarge)),
+            const SizedBox(width: 12),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: c.maxWidth * 0.6),
+              child: Text(value, style: style, textAlign: TextAlign.end),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-/// Looks like a QR code, drawn from [data]. It stands in for the real signed
-/// verification QR that the Cloud Function generates.
-class FakeQr extends StatelessWidget {
-  const FakeQr({super.key, required this.data, this.size = 72});
+/// Scannable QR code on a white tile, so it also reads in dark mode.
+class DocumentQr extends StatelessWidget {
+  const DocumentQr({super.key, required this.data, this.size = 80});
 
   final String data;
   final double size;
@@ -243,48 +250,170 @@ class FakeQr extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     label: 'Verification QR code',
+    excludeSemantics: true,
     child: Container(
-      color: Colors.white,
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
       padding: const EdgeInsets.all(4),
-      child: CustomPaint(size: Size.square(size), painter: _QrPainter(data)),
+      child: QrImageView(data: data, size: size, padding: EdgeInsets.zero),
     ),
   );
 }
 
-class _QrPainter extends CustomPainter {
-  _QrPainter(this.data);
+class PillTab<T> {
+  const PillTab(this.value, this.label, {this.icon});
 
-  final String data;
+  final T value;
+  final String label;
+  final IconData? icon;
+}
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    const n = 21;
-    final cell = size.width / n;
-    final paint = Paint()..color = Colors.black;
-    final rng = Random(data.codeUnits.fold<int>(7, (h, c) => (h * 31 + c) & 0x7fffffff));
-    for (var y = 0; y < n; y++) {
-      for (var x = 0; x < n; x++) {
-        final on = _finder(x, y) ?? rng.nextBool();
-        if (on) canvas.drawRect(Rect.fromLTWH(x * cell, y * cell, cell, cell), paint);
-      }
-    }
-  }
+/// Segmented switch from the mockups: grey track, selected tab is a blue pill.
+class PillTabs<T> extends StatelessWidget {
+  const PillTabs({super.key, required this.tabs, required this.selected, required this.onChanged});
 
-  /// Returns the fixed pattern in the three corner squares, or null.
-  bool? _finder(int x, int y) {
-    for (final (ox, oy) in [(0, 0), (14, 0), (0, 14)]) {
-      final lx = x - ox, ly = y - oy;
-      if (lx >= -1 && lx <= 7 && ly >= -1 && ly <= 7) {
-        if (lx < 0 || ly < 0 || lx > 6 || ly > 6) return false;
-        final d = max((lx - 3).abs(), (ly - 3).abs());
-        return d == 3 || d <= 1;
-      }
-    }
-    return null;
-  }
+  final List<PillTab<T>> tabs;
+  final T selected;
+  final ValueChanged<T> onChanged;
 
   @override
-  bool shouldRepaint(_QrPainter old) => old.data != data;
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: s.surfaceContainerHigh, borderRadius: BorderRadius.circular(28)),
+      child: Row(
+        children: [
+          for (final tab in tabs)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: tab.value == selected,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => onChanged(tab.value),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeOut,
+                    height: 40,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    decoration: BoxDecoration(
+                      color: tab.value == selected ? s.primary : Colors.transparent,
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: _PillLabel(tab: tab, active: tab.value == selected),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PillLabel extends StatelessWidget {
+  const _PillLabel({required this.tab, required this.active});
+
+  final PillTab<Object?> tab;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    final color = active ? s.onPrimary : s.onSurfaceVariant;
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (tab.icon != null) ...[Icon(tab.icon, size: 18, color: color), const SizedBox(width: 6)],
+          Text(
+            tab.label,
+            style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 14),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Asks for one line of text. The dialog owns its controller, so it is not
+/// disposed while the closing animation still uses it.
+Future<String?> promptForText(
+  BuildContext context, {
+  required String title,
+  required String label,
+  String? hint,
+  String? prefix,
+  String action = 'OK',
+  TextInputType keyboardType = TextInputType.text,
+  TextCapitalization capitalization = TextCapitalization.none,
+}) {
+  return showDialog<String>(
+    context: context,
+    builder: (_) => _PromptDialog(
+      title: title,
+      label: label,
+      hint: hint,
+      prefix: prefix,
+      action: action,
+      keyboardType: keyboardType,
+      capitalization: capitalization,
+    ),
+  );
+}
+
+class _PromptDialog extends StatefulWidget {
+  const _PromptDialog({
+    required this.title,
+    required this.label,
+    required this.action,
+    required this.keyboardType,
+    required this.capitalization,
+    this.hint,
+    this.prefix,
+  });
+
+  final String title;
+  final String label;
+  final String? hint;
+  final String? prefix;
+  final String action;
+  final TextInputType keyboardType;
+  final TextCapitalization capitalization;
+
+  @override
+  State<_PromptDialog> createState() => _PromptDialogState();
+}
+
+class _PromptDialogState extends State<_PromptDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.pop(context, _controller.text.trim());
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: TextField(
+      controller: _controller,
+      autofocus: true,
+      keyboardType: widget.keyboardType,
+      textCapitalization: widget.capitalization,
+      decoration: InputDecoration(labelText: widget.label, hintText: widget.hint, prefixText: widget.prefix),
+      onSubmitted: (_) => _submit(),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+      FilledButton(onPressed: _submit, child: Text(widget.action)),
+    ],
+  );
 }
 
 void showSnack(BuildContext context, String message, {SnackBarAction? action}) {

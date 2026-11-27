@@ -8,7 +8,7 @@ import '../models.dart';
 import '../state/shop_cubit.dart';
 import '../widgets.dart';
 
-/// Screen 8: Owner dashboard with an incidents tab.
+/// Screen 8: owner dashboard with an incidents tab.
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
 
@@ -44,17 +44,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              SegmentedButton<int>(
-                showSelectedIcon: false,
-                segments: [
-                  ButtonSegment(value: 0, label: Text(context.tr('Overview', 'Ringkasan'))),
-                  ButtonSegment(
-                    value: 1,
-                    label: Text('${context.tr('Incidents', 'Insiden')} · ${shop.incidents.length}'),
-                  ),
+              PillTabs<int>(
+                tabs: [
+                  PillTab(0, context.tr('Overview', 'Ringkasan')),
+                  PillTab(1, '${context.tr('Incidents', 'Insiden')} · ${shop.incidents.length}'),
                 ],
-                selected: {_tab},
-                onSelectionChanged: (s) => setState(() => _tab = s.first),
+                selected: _tab,
+                onChanged: (v) => setState(() => _tab = v),
               ),
               const SizedBox(height: 16),
               if (_tab == 0) ..._overview(context, shop) else ..._incidents(context, shop.incidents),
@@ -67,24 +63,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   List<Widget> _overview(BuildContext context, ShopState shop) {
     final t = Theme.of(context);
-    final todayOrders = shop.orders.where((o) => DateUtils.isSameDay(o.created, DateTime.now())).length + 12;
+    final warning = toneColors(context, Tone.warning);
     return [
       if (shop.vendorDetailsPending) ...[
         Card(
-          color: toneColors(context, Tone.warning).bg,
+          color: warning.bg,
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Vendor changed bank details',
-                  style: t.textTheme.titleMedium?.copyWith(color: toneColors(context, Tone.warning).fg),
-                ),
+                Text('Vendor changed bank details', style: t.textTheme.titleMedium?.copyWith(color: warning.fg)),
                 const SizedBox(height: 4),
                 Text(
-                  'Paper Supplies Sdn Bhd asked to change their payment account. Call the vendor on a known number before you confirm.',
-                  style: TextStyle(color: toneColors(context, Tone.warning).fg),
+                  'Paper Supplies Sdn Bhd asked to change their payment account. '
+                  'Call the vendor on a number you already know before you confirm.',
+                  style: TextStyle(color: warning.fg),
                 ),
                 const SizedBox(height: 8),
                 FilledButton(
@@ -107,7 +101,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: _Stat(label: 'Orders', value: '$todayOrders', tone: Tone.success),
+            child: _Stat(label: 'Orders', value: '${shop.ordersToday}', tone: Tone.success),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -147,7 +141,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ],
               ),
               if (shop.incidents.isEmpty)
-                const Padding(padding: EdgeInsets.all(12), child: Text('No incidents. Nice.'))
+                const Padding(padding: EdgeInsets.all(12), child: Text('No incidents so far.'))
               else
                 for (final i in shop.incidents.take(3)) _IncidentTile(incident: i),
             ],
@@ -268,6 +262,7 @@ class _IncidentTile extends StatelessWidget {
     final i = incident;
     final tone = i.kind == IncidentKind.receipt ? Tone.warning : Tone.danger;
     final c = toneColors(context, tone);
+    final where = i.orderId.isEmpty ? 'At the counter' : '#${i.orderId}';
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 8),
       leading: CircleAvatar(
@@ -275,14 +270,14 @@ class _IncidentTile extends StatelessWidget {
         child: Icon(i.kind == IncidentKind.receipt ? Icons.warning_amber : Icons.flag, color: c.fg),
       ),
       title: Text(i.title, style: const TextStyle(fontWeight: FontWeight.w600)),
-      subtitle: Text(showDetail ? '#${i.orderId} · ${hhmm(i.time)}\n${i.detail}' : '#${i.orderId} · ${hhmm(i.time)}'),
+      subtitle: Text(showDetail ? '$where · ${hhmm(i.time)}\n${i.detail}' : '$where · ${hhmm(i.time)}'),
       isThreeLine: showDetail,
       trailing: const Icon(Icons.chevron_right),
       onTap: () => showDialog<void>(
         context: context,
         builder: (c) => AlertDialog(
           title: Text(i.title),
-          content: Text('Order #${i.orderId} at ${hhmm(i.time)}\n\n${i.detail}'),
+          content: Text('$where at ${hhmm(i.time)}\n\n${i.detail}'),
           actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Close'))],
         ),
       ),

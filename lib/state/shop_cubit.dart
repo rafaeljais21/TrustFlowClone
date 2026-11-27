@@ -14,6 +14,7 @@ class ShopState {
     required this.vendorInvoices,
     required this.seenReceiptRefs,
     required this.weekSales,
+    this.ordersToday = 0,
     this.vendorDetailsPending = false,
     this.nextOrderNo = 152,
   });
@@ -28,13 +29,13 @@ class ShopState {
 
   /// Sales for the last seven days, Monday first; the last entry is today.
   final List<double> weekSales;
+  final int ordersToday;
 
   /// True while a vendor's changed bank details wait for the owner.
   final bool vendorDetailsPending;
   final int nextOrderNo;
 
   double get cartTotal => cart.fold(0, (sum, item) => sum + item.total);
-  int get lowStockCount => products.where((p) => p.isLow).length;
 
   factory ShopState.demo() {
     final now = DateTime.now();
@@ -129,6 +130,7 @@ class ShopState {
       ],
       seenReceiptRefs: const {'DN2611220931'},
       weekSales: const [620, 780, 540, 900, 760, 720, 1240],
+      ordersToday: 14,
     );
   }
 
@@ -141,6 +143,7 @@ class ShopState {
     List<VendorInvoice>? vendorInvoices,
     Set<String>? seenReceiptRefs,
     List<double>? weekSales,
+    int? ordersToday,
     bool? vendorDetailsPending,
     int? nextOrderNo,
   }) => ShopState(
@@ -152,6 +155,7 @@ class ShopState {
     vendorInvoices: vendorInvoices ?? this.vendorInvoices,
     seenReceiptRefs: seenReceiptRefs ?? this.seenReceiptRefs,
     weekSales: weekSales ?? this.weekSales,
+    ordersToday: ordersToday ?? this.ordersToday,
     vendorDetailsPending: vendorDetailsPending ?? this.vendorDetailsPending,
     nextOrderNo: nextOrderNo ?? this.nextOrderNo,
   );
@@ -160,7 +164,7 @@ class ShopState {
 class ShopCubit extends Cubit<ShopState> {
   ShopCubit() : super(ShopState.demo());
 
-  // ------------------------------------------------------------- Orders
+  // Orders
 
   void approveArtwork(String id) => _updateOrder(
     id,
@@ -173,7 +177,12 @@ class ShopCubit extends Cubit<ShopState> {
     return o.copyWith(stage: next, needsApproval: next == OrderStage.artwork, note: _noteFor(next));
   });
 
-  void markPaid(String id) => _updateOrder(id, (o) => o.copyWith(paid: true, note: 'Paid at counter · checked'));
+  void markPaid(String id) {
+    final order = state.orders.firstWhere((o) => o.id == id);
+    if (order.paid) return;
+    _updateOrder(id, (o) => o.copyWith(paid: true, note: 'Paid at counter · checked'));
+    emit(state.copyWith(weekSales: _addToToday(order.total)));
+  }
 
   ShopOrder placeOrder({
     required String customer,
@@ -195,13 +204,12 @@ class ShopCubit extends Cubit<ShopState> {
       paymentRef: paymentRef,
       created: DateTime.now(),
     );
-    final sales = [...state.weekSales];
-    if (paid) sales[sales.length - 1] += order.total;
     emit(
       state.copyWith(
         orders: [order, ...state.orders],
         cart: const [],
-        weekSales: sales,
+        weekSales: paid ? _addToToday(order.total) : null,
+        ordersToday: state.ordersToday + 1,
         nextOrderNo: state.nextOrderNo + 1,
       ),
     );
@@ -218,17 +226,23 @@ class ShopCubit extends Cubit<ShopState> {
       note: 'Quote requested · shop will reply',
       created: DateTime.now(),
     );
-    emit(state.copyWith(orders: [order, ...state.orders], nextOrderNo: state.nextOrderNo + 1));
+    emit(
+      state.copyWith(
+        orders: [order, ...state.orders],
+        ordersToday: state.ordersToday + 1,
+        nextOrderNo: state.nextOrderNo + 1,
+      ),
+    );
     return order;
   }
 
-  // ------------------------------------------------------------- Cart
+  // Cart
 
   void addToCart(CartItem item) => emit(state.copyWith(cart: [...state.cart, item]));
 
   void removeFromCart(int index) => emit(state.copyWith(cart: [...state.cart]..removeAt(index)));
 
-  // ------------------------------------------------------------- AI checks
+  // AI checks
 
   void addIncident({
     required String title,
@@ -250,7 +264,7 @@ class ShopCubit extends Cubit<ShopState> {
   void recordReceiptRef(String reference) =>
       emit(state.copyWith(seenReceiptRefs: {...state.seenReceiptRefs, reference}));
 
-  // ------------------------------------------------------------- Products
+  // Products
 
   void upsertProduct(Product product) {
     final list = [...state.products];
@@ -259,13 +273,14 @@ class ShopCubit extends Cubit<ShopState> {
     emit(state.copyWith(products: list));
   }
 
-  // ------------------------------------------------------------- Vendor
+  // Vendor
 
   void confirmDelivery(String id) =>
       emit(state.copyWith(deliveries: [for (final d in state.deliveries) d.id == id ? d.confirm() : d]));
 
   void sendVendorInvoice(double amount) {
-    final no = 22 + state.vendorInvoices.length - 2;
+    final last = state.vendorInvoices.map((i) => int.parse(i.id.split('-').last)).fold(0, (a, b) => a > b ? a : b);
+    final no = last + 1;
     final invoice = VendorInvoice(id: 'INV-V-${no.toString().padLeft(4, '0')}', amount: amount, status: 'Sent');
     emit(state.copyWith(vendorInvoices: [invoice, ...state.vendorInvoices]));
   }
@@ -274,10 +289,12 @@ class ShopCubit extends Cubit<ShopState> {
 
   void confirmVendorDetails() => emit(state.copyWith(vendorDetailsPending: false));
 
-  // ------------------------------------------------------------- helpers
+  // helpers
 
   void _updateOrder(String id, ShopOrder Function(ShopOrder) change) =>
       emit(state.copyWith(orders: [for (final o in state.orders) o.id == id ? change(o) : o]));
+
+  List<double> _addToToday(double amount) => [...state.weekSales]..last += amount;
 
   static String _orderId(int no) => 'TF-${no.toString().padLeft(4, '0')}';
 

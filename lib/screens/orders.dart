@@ -41,8 +41,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Demo: one shop, so every role sees the same order list. With Firestore,
-    // customers query only orders where customerId == their uid.
+    // Single pilot shop, so all roles share one order list. With Firestore,
+    // customers will only load orders where customerId matches their uid.
     final allOrders = context.select<ShopCubit, List<ShopOrder>>((c) => c.state.orders);
     final orders = allOrders.where(_matches).toList();
     final filters = [
@@ -175,7 +175,7 @@ class OrderCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  orderChip(o),
+                  ConstrainedBox(constraints: const BoxConstraints(maxWidth: 140), child: orderChip(o)),
                 ],
               ),
               const SizedBox(height: 14),

@@ -12,10 +12,10 @@ class FulfilmentChoice {
   final String address;
 }
 
-/// Screen 6: Delivery and pickup map.
+/// Screen 6: delivery and pickup map.
 ///
-/// The map is drawn locally for the prototype. The final build swaps the
-/// painter for a Google Maps / OpenStreetMap widget and geocodes the address.
+/// The street map is drawn locally for now. It is replaced by an
+/// OpenStreetMap view with geocoding once the API key is set up.
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key, required this.initial});
 
@@ -74,21 +74,13 @@ class _MapScreenState extends State<MapScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SegmentedButton<bool>(
-              segments: [
-                ButtonSegment(
-                  value: false,
-                  icon: const Icon(Icons.storefront),
-                  label: Text(context.tr('Pickup', 'Ambil')),
-                ),
-                ButtonSegment(
-                  value: true,
-                  icon: const Icon(Icons.local_shipping),
-                  label: Text(context.tr('Delivery', 'Hantar')),
-                ),
+            PillTabs<bool>(
+              tabs: [
+                PillTab(false, context.tr('Pickup', 'Ambil'), icon: Icons.storefront),
+                PillTab(true, context.tr('Delivery', 'Hantar'), icon: Icons.local_shipping),
               ],
-              selected: {_delivery},
-              onSelectionChanged: (s) => setState(() => _delivery = s.first),
+              selected: _delivery,
+              onChanged: (v) => setState(() => _delivery = v),
             ),
             const SizedBox(height: 12),
             if (_delivery)
@@ -131,7 +123,7 @@ class _MapScreenState extends State<MapScreen> {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () => showSnack(context, 'Opens directions in your maps app (demo).'),
+                    onPressed: () => showSnack(context, 'Directions open once the maps API key is added.'),
                     icon: const Icon(Icons.navigation),
                     label: const Text('Directions'),
                   ),

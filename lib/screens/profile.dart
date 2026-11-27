@@ -7,7 +7,7 @@ import '../services.dart';
 import '../state/app_cubit.dart';
 import '../widgets.dart';
 
-/// Screen 12: Profile, settings and plans (all roles).
+/// Screen 12: profile, settings and plans.
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
@@ -79,16 +79,15 @@ class ProfileScreen extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 16),
-              // Demo convenience: switch role without signing out.
-              SegmentedButton<Role>(
-                showSelectedIcon: false,
-                segments: [
-                  ButtonSegment(value: Role.customer, label: Text(context.tr('Customer', 'Pelanggan'))),
-                  ButtonSegment(value: Role.owner, label: Text(context.tr('Owner', 'Pemilik'))),
-                  ButtonSegment(value: Role.vendor, label: Text(context.tr('Vendor', 'Pembekal'))),
+              // Lets the pilot shop's staff test every role from one account.
+              PillTabs<Role>(
+                tabs: [
+                  PillTab(Role.customer, context.tr('Customer', 'Pelanggan')),
+                  PillTab(Role.owner, context.tr('Owner', 'Pemilik')),
+                  PillTab(Role.vendor, context.tr('Vendor', 'Pembekal')),
                 ],
-                selected: {app.role},
-                onSelectionChanged: (s) => cubit.setRole(s.first),
+                selected: app.role,
+                onChanged: cubit.setRole,
               ),
               const SizedBox(height: 16),
               Row(
