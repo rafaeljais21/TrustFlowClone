@@ -152,7 +152,7 @@ void main() {
       final shop = _demoShop();
       await pumpScreen(tester, const AiCheckScreen(), shop: shop);
       final before = shop.state.incidents.length;
-      await tester.tap(find.text('Camera'));
+      await tester.tap(find.text('Use a test receipt'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Scheduled transfer'));
       await tester.pump(const Duration(seconds: 2));

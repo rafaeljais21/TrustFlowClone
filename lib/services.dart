@@ -8,6 +8,9 @@ library;
 import 'dart:math';
 
 import 'models.dart';
+import 'receipt_reader.dart';
+
+export 'receipt_reader.dart' show ReceiptFields;
 
 // Payments
 
@@ -81,6 +84,16 @@ class SampleReceipt {
   final String statusText;
   final double amountDelta;
   final bool fontMismatch;
+
+  /// The fields the OCR step would read from this receipt for an order of
+  /// [expectedAmount], with "now" as the time of the check.
+  ReceiptFields toFields(double expectedAmount, {DateTime? now}) => ReceiptFields(
+    amount: expectedAmount + amountDelta,
+    reference: reference,
+    status: statusText,
+    paidAt: (now ?? DateTime.now()).subtract(Duration(minutes: minutesFromOrder)),
+    fontMismatch: fontMismatch,
+  );
 }
 
 /// Labelled test receipts. The team's own redacted receipts are added to this
@@ -195,7 +208,7 @@ class QuoteDraft {
 
 abstract class AiService {
   Future<ReceiptCheckResult> checkReceipt(
-    SampleReceipt receipt, {
+    ReceiptFields receipt, {
     required double expectedAmount,
     required Set<String> seenReferences,
   });
@@ -207,55 +220,99 @@ abstract class AiService {
 
 /// Rules engine that runs on the phone. The server version sends the OCR text
 /// to a Cloud Function, which adds a language-model explanation on top.
+/// The rules engine. A field the OCR could not read is a reason to look
+/// closer, never a reason to pass.
+ReceiptCheckResult scoreReceipt(
+  ReceiptFields receipt, {
+  required double expectedAmount,
+  required Set<String> seenReferences,
+  DateTime? now,
+}) {
+  final reasons = <RiskReason>[];
+  var warnings = 0;
+  var severe = false;
+
+  final amount = receipt.amount;
+  if (amount == null) {
+    warnings++;
+    reasons.add(RiskReason('Could not read the amount. Compare it with ${rm(expectedAmount)} by eye'));
+  } else if ((amount - expectedAmount).abs() < 0.01) {
+    reasons.add(RiskReason('Amount matches order: ${rm(expectedAmount)}', ok: true));
+  } else {
+    severe = true;
+    reasons.add(RiskReason('Amount ${rm(amount)} does not match order ${rm(expectedAmount)}'));
+  }
+
+  final ref = receipt.reference;
+  if (ref == null) {
+    warnings++;
+    reasons.add(const RiskReason('No reference number found on the receipt'));
+  } else if (seenReferences.contains(ref)) {
+    warnings++;
+    reasons.add(RiskReason('Reference $ref appeared on an earlier receipt'));
+  } else {
+    reasons.add(RiskReason('Reference $ref not seen before', ok: true));
+  }
+
+  final paidAt = receipt.paidAt;
+  if (paidAt == null) {
+    warnings++;
+    reasons.add(const RiskReason('No payment date or time found'));
+  } else {
+    final minutes = (now ?? DateTime.now()).difference(paidAt).inMinutes;
+    if (minutes < -5) {
+      severe = true;
+      reasons.add(const RiskReason('Payment time is in the future'));
+    } else if (minutes > 30) {
+      warnings++;
+      reasons.add(RiskReason('Paid ${_ago(minutes)}, outside the expected payment window'));
+    } else {
+      reasons.add(RiskReason('Paid ${_ago(minutes)}', ok: true));
+    }
+  }
+
+  final status = receipt.status;
+  if (status == null) {
+    warnings++;
+    reasons.add(const RiskReason('No "Successful" status found'));
+  } else if (const ['successful', 'success', 'completed', 'approved', 'berjaya'].contains(status.toLowerCase())) {
+    reasons.add(RiskReason('Status says "$status"', ok: true));
+  } else {
+    severe = true;
+    reasons.add(RiskReason('Status says "$status", not "Successful"'));
+  }
+
+  if (receipt.fontMismatch) {
+    severe = true;
+    reasons.add(const RiskReason('Amount text looks different from the rest of the receipt'));
+  }
+
+  final level = severe
+      ? RiskLevel.high
+      : warnings > 0
+      ? RiskLevel.check
+      : RiskLevel.low;
+  final score = severe ? 0.9 : (warnings == 0 ? 0.15 : min(0.8, 0.3 + 0.15 * warnings));
+  return ReceiptCheckResult(level: level, reasons: reasons, score: score, reference: ref ?? '');
+}
+
+String _ago(int minutes) => minutes < 1
+    ? 'just now'
+    : minutes < 60
+    ? '$minutes min ago'
+    : minutes < 60 * 24
+    ? '${minutes ~/ 60} h ago'
+    : '${minutes ~/ (60 * 24)} days ago';
+
 class LocalAiService implements AiService {
   @override
   Future<ReceiptCheckResult> checkReceipt(
-    SampleReceipt receipt, {
+    ReceiptFields receipt, {
     required double expectedAmount,
     required Set<String> seenReferences,
   }) async {
-    await Future<void>.delayed(const Duration(milliseconds: 1200));
-    final reasons = <RiskReason>[];
-    var warnings = 0;
-    var severe = false;
-
-    final amount = expectedAmount + receipt.amountDelta;
-    if ((amount - expectedAmount).abs() < 0.01) {
-      reasons.add(RiskReason('Amount matches order: ${rm(expectedAmount)}', ok: true));
-    } else {
-      severe = true;
-      reasons.add(RiskReason('Amount ${rm(amount)} does not match order ${rm(expectedAmount)}'));
-    }
-
-    if (seenReferences.contains(receipt.reference)) {
-      warnings++;
-      reasons.add(const RiskReason('Reference number appeared on 1 earlier receipt'));
-    } else {
-      reasons.add(const RiskReason('Reference number not seen before', ok: true));
-    }
-
-    if (receipt.minutesFromOrder.abs() > 30) {
-      warnings++;
-      reasons.add(const RiskReason('Time differs from expected payment window'));
-    }
-
-    if (!receipt.statusText.toLowerCase().contains('successful')) {
-      severe = true;
-      reasons.add(RiskReason('Status says "${receipt.statusText}", not "Successful"'));
-    }
-
-    if (receipt.fontMismatch) {
-      severe = true;
-      reasons.add(const RiskReason('Amount text looks different from the rest of the receipt'));
-    }
-
-    final level = severe
-        ? RiskLevel.high
-        : warnings > 0
-        ? RiskLevel.check
-        : RiskLevel.low;
-    final score = severe ? 0.9 : (warnings == 0 ? 0.15 : min(0.8, 0.3 + 0.15 * warnings));
-    return ReceiptCheckResult(level: level, reasons: reasons, score: score, reference: receipt.reference);
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    return scoreReceipt(receipt, expectedAmount: expectedAmount, seenReferences: seenReferences);
   }
 
   @override

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:trustflow/data/memory_repository.dart';
 import 'package:trustflow/main.dart';
 import 'package:trustflow/models.dart';
+import 'package:trustflow/receipt_reader.dart';
 import 'package:trustflow/services.dart';
 
 void main() {
@@ -23,17 +24,71 @@ void main() {
     final ai = LocalAiService();
 
     test('clean receipt is low risk', () async {
-      final r = await ai.checkReceipt(sampleReceipts[0], expectedAmount: 215, seenReferences: {});
+      final r = await ai.checkReceipt(sampleReceipts[0].toFields(215), expectedAmount: 215, seenReferences: {});
       expect(r.level, RiskLevel.low);
     });
 
     test('reused reference and odd time means check carefully', () async {
-      final r = await ai.checkReceipt(sampleReceipts[1], expectedAmount: 215, seenReferences: {'DN2611220931'});
+      final r = await ai.checkReceipt(
+        sampleReceipts[1].toFields(215),
+        expectedAmount: 215,
+        seenReferences: {'DN2611220931'},
+      );
       expect(r.level, RiskLevel.check);
     });
 
     test('scheduled transfer is high risk', () async {
-      final r = await ai.checkReceipt(sampleReceipts[2], expectedAmount: 215, seenReferences: {});
+      final r = await ai.checkReceipt(sampleReceipts[2].toFields(215), expectedAmount: 215, seenReferences: {});
+      expect(r.level, RiskLevel.high);
+    });
+  });
+
+  group('Receipt OCR text', () {
+    const maybank = '''
+Transfer Successful
+Amount RM 215.00
+Reference No.
+MB2611271045
+27 Nov 2026, 10:45 AM
+Service fee RM 0.00
+''';
+
+    test('reads amount, reference, status and time from a transfer receipt', () {
+      final f = parseReceiptText(maybank);
+      expect(f.amount, 215);
+      expect(f.reference, 'MB2611271045');
+      expect(f.status, 'Successful');
+      expect(f.paidAt, DateTime(2026, 11, 27, 10, 45));
+    });
+
+    test('a genuine-looking receipt read a few minutes later is low risk', () {
+      final r = scoreReceipt(
+        parseReceiptText(maybank),
+        expectedAmount: 215,
+        seenReferences: {},
+        now: DateTime(2026, 11, 27, 10, 49),
+      );
+      expect(r.level, RiskLevel.low);
+    });
+
+    test('scheduled and unsuccessful wording is caught, not mistaken for successful', () {
+      expect(parseReceiptText('Transfer Unsuccessful RM 10.00').status, 'Unsuccessful');
+      expect(parseReceiptText('Scheduled transfer RM 10.00 on 28/11/2026 09:00').status, 'Scheduled');
+      expect(parseReceiptText('Scheduled transfer 28/11/2026 09:00').paidAt, DateTime(2026, 11, 28, 9));
+    });
+
+    test('an unreadable image is never low risk', () {
+      final r = scoreReceipt(parseReceiptText('blurry'), expectedAmount: 215, seenReferences: {});
+      expect(r.level, RiskLevel.check);
+    });
+
+    test('wrong amount is high risk', () {
+      final r = scoreReceipt(
+        parseReceiptText('Successful RM 2,150.00 Ref: ABC12345 27 Nov 2026 10:45'),
+        expectedAmount: 215,
+        seenReferences: {},
+        now: DateTime(2026, 11, 27, 10, 50),
+      );
       expect(r.level, RiskLevel.high);
     });
   });

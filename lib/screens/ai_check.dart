@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../l10n.dart';
 import '../models.dart';
+import '../receipt_reader.dart';
 import '../services.dart';
 import '../state/shop_cubit.dart';
 import '../widgets.dart';
@@ -27,7 +29,8 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
   late String? _orderId = widget.initialOrderId;
   bool _busy = false;
   ReceiptCheckResult? _receipt;
-  SampleReceipt? _sample;
+  ReceiptFields? _fields;
+  String? _label;
   QrCheckResult? _qr;
 
   /// The order the payment is for: the owner's pick, or a sensible default.
@@ -38,7 +41,35 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
     return unpaid?.id ?? (open.isEmpty ? null : open.first.id);
   }
 
-  Future<void> _pickReceipt(String orderId, String source) async {
+  /// A real photo or screenshot: read on the phone, then deleted.
+  Future<void> _readImage(String orderId, ImageSource source) async {
+    final XFile? image;
+    try {
+      image = await ImagePicker().pickImage(source: source, maxWidth: 2000, imageQuality: 92);
+    } catch (_) {
+      if (mounted) showSnack(context, 'Could not open the ${source == ImageSource.camera ? 'camera' : 'gallery'}.');
+      return;
+    }
+    if (image == null || !mounted) return;
+    setState(() {
+      _busy = true;
+      _receipt = null;
+    });
+    final ReceiptFields fields;
+    try {
+      fields = await readReceiptImage(image.path);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _busy = false);
+        showSnack(context, 'Could not read that image. Try a clearer, straight-on photo.');
+      }
+      return;
+    }
+    if (mounted) await _check(orderId, fields, source == ImageSource.camera ? 'Camera photo' : 'Screenshot');
+  }
+
+  /// A labelled receipt from the evaluation set.
+  Future<void> _pickTestReceipt(String orderId) async {
     final sample = await showModalBottomSheet<SampleReceipt>(
       context: context,
       showDragHandle: true,
@@ -47,12 +78,9 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ListTile(
-                title: Text(
-                  source == 'camera' ? 'Choose a receipt to scan' : 'Choose a receipt from the gallery',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                subtitle: const Text('Labelled test receipts from the evaluation set'),
+              const ListTile(
+                title: Text('Choose a test receipt', style: TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text('Labelled test receipts from the evaluation set'),
               ),
               for (final s in sampleReceipts)
                 ListTile(
@@ -67,17 +95,22 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
       ),
     );
     if (sample == null || !mounted) return;
+    final order = context.read<ShopCubit>().state.orders.firstWhere((o) => o.id == orderId);
+    await _check(orderId, sample.toFields(order.total), sample.label);
+  }
 
+  Future<void> _check(String orderId, ReceiptFields fields, String label) async {
     final shop = context.read<ShopCubit>();
     final order = shop.state.orders.firstWhere((o) => o.id == orderId);
     setState(() {
       _orderId = orderId;
       _busy = true;
       _receipt = null;
-      _sample = sample;
+      _fields = fields;
+      _label = label;
     });
     final result = await aiService.checkReceipt(
-      sample,
+      fields,
       expectedAmount: order.total,
       seenReferences: shop.state.receiptRefs,
     );
@@ -87,13 +120,14 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
       _receipt = result;
     });
     // Remember the reference so a reused receipt is caught next time.
-    await runAction(context, () => shop.recordReceiptRef(sample.reference, orderId: order.id));
+    final ref = fields.reference;
+    if (ref != null) await runAction(context, () => shop.recordReceiptRef(ref, orderId: order.id));
     if (result.level == RiskLevel.high && mounted) {
       await runAction(
         context,
         () => shop.addIncident(
           title: 'High-risk receipt',
-          detail: '${sample.label}: ${result.reasons.where((r) => !r.ok).map((r) => r.text).join('; ')}',
+          detail: '$label: ${result.reasons.where((r) => !r.ok).map((r) => r.text).join('; ')}',
           orderId: order.id,
           kind: IncidentKind.receipt,
         ),
@@ -143,7 +177,7 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
       context,
       () => context.read<ShopCubit>().addIncident(
         title: 'Receipt flagged by staff',
-        detail: '${_sample?.label ?? 'Receipt'} · ${r.level.label} · ref ${r.reference}',
+        detail: '${_label ?? 'Receipt'} · ${r.level.label} · ref ${r.reference.isEmpty ? 'unreadable' : r.reference}',
         orderId: _orderId,
         kind: IncidentKind.receipt,
       ),
@@ -212,13 +246,13 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               FilledButton.tonalIcon(
-                                onPressed: _busy ? null : () => _pickReceipt(orderId, 'camera'),
+                                onPressed: _busy ? null : () => _readImage(orderId, ImageSource.camera),
                                 icon: const Icon(Icons.photo_camera),
                                 label: const Text('Camera'),
                               ),
                               const SizedBox(height: 8),
                               OutlinedButton.icon(
-                                onPressed: _busy ? null : () => _pickReceipt(orderId, 'gallery'),
+                                onPressed: _busy ? null : () => _readImage(orderId, ImageSource.gallery),
                                 icon: const Icon(Icons.image),
                                 label: const Text('Gallery'),
                               ),
@@ -228,13 +262,29 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _busy ? null : () => _pickTestReceipt(orderId),
+                      icon: const Icon(Icons.science_outlined),
+                      label: const Text('Use a test receipt'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   AnimatedSwitcher(
                     duration: const Duration(milliseconds: 250),
                     child: _busy
                         ? const _Analysing()
                         : _receipt != null
-                        ? _RiskCard(key: ValueKey(_receipt), result: _receipt!)
+                        ? Column(
+                            key: ValueKey(_receipt),
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (_fields != null) _ReadFields(fields: _fields!),
+                              const SizedBox(height: 12),
+                              _RiskCard(result: _receipt!),
+                            ],
+                          )
                         : const SizedBox.shrink(),
                   ),
                   const SizedBox(height: 8),
@@ -364,7 +414,7 @@ class _Analysing extends StatelessWidget {
 }
 
 class _RiskCard extends StatelessWidget {
-  const _RiskCard({super.key, required this.result});
+  const _RiskCard({required this.result});
 
   final ReceiptCheckResult result;
 
@@ -430,6 +480,36 @@ class _RiskCard extends StatelessWidget {
                 ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What the OCR read from the receipt, so staff can compare it by eye.
+class _ReadFields extends StatelessWidget {
+  const _ReadFields({required this.fields});
+
+  final ReceiptFields fields;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    String or(String? v) => v ?? 'Not found';
+    final at = fields.paidAt;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('What TrustFlow read', style: t.textTheme.titleMedium),
+            const SizedBox(height: 8),
+            KeyValueRow('Amount', fields.amount == null ? 'Not found' : rm(fields.amount!)),
+            KeyValueRow('Reference', or(fields.reference)),
+            KeyValueRow('Status', or(fields.status)),
+            KeyValueRow('Paid at', at == null ? 'Not found' : '${dmy(at)}, ${hhmm(at)}'),
+          ],
         ),
       ),
     );
