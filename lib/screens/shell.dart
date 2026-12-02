@@ -3,13 +3,12 @@ import 'package:flutter/material.dart';
 import '../l10n.dart';
 import '../models.dart';
 import 'ai_check.dart';
-import 'dashboard.dart';
+import 'home.dart';
 import 'orders.dart';
 import 'products.dart';
 import 'profile.dart';
 import 'quote.dart';
 import 'vendor.dart';
-import 'verify_shop.dart';
 
 class _Dest {
   const _Dest(this.icon, this.selectedIcon, this.en, this.bm, this.page);
@@ -35,19 +34,34 @@ class RoleShell extends StatefulWidget {
 class _RoleShellState extends State<RoleShell> {
   int _index = 0;
 
-  List<_Dest> get _dests => switch (widget.role) {
-    Role.customer => const [
-      _Dest(Icons.receipt_long_outlined, Icons.receipt_long, 'Orders', 'Pesanan', OrdersScreen()),
-      _Dest(Icons.storefront_outlined, Icons.storefront, 'Shop', 'Kedai', QuoteScreen()),
-      _Dest(Icons.qr_code_scanner_outlined, Icons.qr_code_scanner, 'Verify', 'Sahkan', VerifyShopScreen()),
-      _Dest(Icons.person_outline, Icons.person, 'Profile', 'Profil', ProfileScreen()),
+  void _go(int i) => setState(() => _index = i);
+
+  // Built once so each tab keeps its scroll position and state.
+  late final List<_Dest> _dests = switch (widget.role) {
+    Role.customer => [
+      _Dest(
+        Icons.home_outlined,
+        Icons.home,
+        'Home',
+        'Utama',
+        CustomerHomeScreen(onStartOrder: () => _go(1), onSeeOrders: () => _go(2)),
+      ),
+      const _Dest(Icons.storefront_outlined, Icons.storefront, 'Shop', 'Kedai', QuoteScreen()),
+      const _Dest(Icons.receipt_long_outlined, Icons.receipt_long, 'Orders', 'Pesanan', OrdersScreen()),
+      const _Dest(Icons.person_outline, Icons.person, 'Profile', 'Profil', ProfileScreen()),
     ],
-    Role.owner => const [
-      _Dest(Icons.dashboard_outlined, Icons.dashboard, 'Dashboard', 'Papan', DashboardScreen()),
-      _Dest(Icons.receipt_long_outlined, Icons.receipt_long, 'Orders', 'Pesanan', OrdersScreen(ownerMode: true)),
-      _Dest(Icons.auto_awesome_outlined, Icons.auto_awesome, 'AI check', 'Semakan AI', AiCheckScreen()),
-      _Dest(Icons.inventory_2_outlined, Icons.inventory_2, 'Products', 'Produk', ProductsScreen()),
-      _Dest(Icons.person_outline, Icons.person, 'Profile', 'Profil', ProfileScreen()),
+    Role.owner => [
+      _Dest(
+        Icons.today_outlined,
+        Icons.today,
+        'Today',
+        'Hari ini',
+        OwnerTodayScreen(onSeeOrders: () => _go(1), onSeeProducts: () => _go(3)),
+      ),
+      const _Dest(Icons.receipt_long_outlined, Icons.receipt_long, 'Orders', 'Pesanan', OrdersScreen(ownerMode: true)),
+      const _Dest(Icons.auto_awesome_outlined, Icons.auto_awesome, 'Check', 'Semak', AiCheckScreen()),
+      const _Dest(Icons.inventory_2_outlined, Icons.inventory_2, 'Products', 'Produk', ProductsScreen()),
+      const _Dest(Icons.person_outline, Icons.person, 'Profile', 'Profil', ProfileScreen()),
     ],
     Role.vendor => const [
       _Dest(Icons.local_shipping_outlined, Icons.local_shipping, 'Deliveries', 'Penghantaran', VendorPortalScreen()),
@@ -69,7 +83,7 @@ class _RoleShellState extends State<RoleShell> {
                 children: [
                   NavigationRail(
                     selectedIndex: _index,
-                    onDestinationSelected: (i) => setState(() => _index = i),
+                    onDestinationSelected: _go,
                     labelType: NavigationRailLabelType.all,
                     destinations: [
                       for (final d in dests)
@@ -91,7 +105,7 @@ class _RoleShellState extends State<RoleShell> {
           body: body,
           bottomNavigationBar: NavigationBar(
             selectedIndex: _index,
-            onDestinationSelected: (i) => setState(() => _index = i),
+            onDestinationSelected: _go,
             destinations: [
               for (final d in dests)
                 NavigationDestination(

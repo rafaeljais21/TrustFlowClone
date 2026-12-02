@@ -9,15 +9,21 @@ import '../widgets.dart';
 
 /// Screen 9: AI receipt and QR check at the counter.
 class AiCheckScreen extends StatefulWidget {
-  const AiCheckScreen({super.key});
+  const AiCheckScreen({super.key, this.initialOrderId, this.qrMode = false});
+
+  /// Set when opened from an order, so the check is for that order.
+  final String? initialOrderId;
+
+  /// Opens on the shop QR check instead of the receipt check.
+  final bool qrMode;
 
   @override
   State<AiCheckScreen> createState() => _AiCheckScreenState();
 }
 
 class _AiCheckScreenState extends State<AiCheckScreen> {
-  int _mode = 0; // 0 receipt, 1 shop QR
-  String? _orderId;
+  late int _mode = widget.qrMode ? 1 : 0; // 0 receipt, 1 shop QR
+  late String? _orderId = widget.initialOrderId;
   bool _busy = false;
   ReceiptCheckResult? _receipt;
   SampleReceipt? _sample;
@@ -26,8 +32,9 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
   /// The order the payment is for: the owner's pick, or a sensible default.
   String? _selectedOrder(List<ShopOrder> open) {
     if (open.any((o) => o.id == _orderId)) return _orderId;
-    if (open.any((o) => o.id == 'TF-0148')) return 'TF-0148';
-    return open.isEmpty ? null : open.first.id;
+    // Default to the first order still waiting for payment.
+    final unpaid = open.where((o) => !o.paid).firstOrNull;
+    return unpaid?.id ?? (open.isEmpty ? null : open.first.id);
   }
 
   Future<void> _pickReceipt(String orderId, String source) async {
@@ -231,11 +238,17 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
                         child: FilledButton.icon(
                           onPressed: _receipt == null
                               ? null
-                              : () => runAction(
-                                  context,
-                                  () => context.read<ShopCubit>().markPaid(orderId),
-                                  done: '#$orderId marked as paid after checking your bank app.',
-                                ),
+                              : () async {
+                                  final ok = await runAction(
+                                    context,
+                                    () => context.read<ShopCubit>().markPaid(orderId),
+                                    done: '#$orderId payment confirmed. The next step is the pickup QR.',
+                                  );
+                                  // Opened from an order: go back to its trail.
+                                  if (ok && widget.initialOrderId != null && context.mounted) {
+                                    Navigator.of(context).pop();
+                                  }
+                                },
                           icon: const Icon(Icons.check_circle),
                           label: const Text('Confirm in bank app'),
                         ),

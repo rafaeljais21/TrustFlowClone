@@ -73,10 +73,10 @@ void main() {
     expect(find.byType(NavigationBar), findsNothing);
   });
 
-  testWidgets('splash, sign in as customer, see orders', (tester) async {
+  testWidgets('splash, sign in as customer, see home', (tester) async {
     await signIn(tester, const Size(360, 780));
-    expect(find.text('My orders'), findsOneWidget);
-    expect(find.text('Wedding invite cards × 200'), findsOneWidget);
+    expect(find.text('Needs you'), findsOneWidget);
+    expect(find.text('Business flyers A5 × 500'), findsOneWidget);
     expect(find.byType(NavigationBar), findsOneWidget);
   });
 
@@ -86,7 +86,7 @@ void main() {
     expect(find.text('Welcome back'), findsOneWidget);
   });
 
-  testWidgets('picking Shop owner signs in to the owner dashboard', (tester) async {
+  testWidgets('picking Shop owner signs in to the owner Today screen', (tester) async {
     tester.view.physicalSize = const Size(360, 780) * 3;
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -100,7 +100,7 @@ void main() {
     await tester.ensureVisible(find.text('Sign in'));
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    expect(find.text('Dashboard'), findsWidgets);
-    expect(find.text('Sales, last 7 days'), findsOneWidget);
+    expect(find.text('Today'), findsWidgets);
+    expect(find.text('Check a payment'), findsOneWidget);
   });
 }

@@ -3,14 +3,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../l10n.dart';
 import '../models.dart';
-import '../pdf_documents.dart';
 import '../services.dart';
 import '../data/repository.dart';
 import '../state/shop_cubit.dart';
 import '../theme.dart';
 import '../widgets.dart';
-import 'documents.dart';
 import 'map.dart';
+import 'order_detail.dart';
 
 /// Screen 5: cart and checkout through PayPal sandbox.
 class CheckoutScreen extends StatefulWidget {
@@ -84,14 +83,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           FilledButton(
             onPressed: () {
               Navigator.of(dialogContext).pop();
-              navigator.pushReplacement(
-                MaterialPageRoute<void>(
-                  builder: (_) =>
-                      DocumentsScreen(orderId: order.id, initialType: order.paid ? DocType.receipt : DocType.quotation),
-                ),
-              );
+              navigator.pushReplacement(MaterialPageRoute<void>(builder: (_) => OrderDetailScreen(orderId: order.id)));
             },
-            child: Text(order.paid ? 'View e-receipt' : 'View quotation'),
+            child: const Text('Track this order'),
           ),
         ],
       ),

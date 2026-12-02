@@ -5,7 +5,9 @@ import '../l10n.dart';
 import '../models.dart';
 import '../state/shop_cubit.dart';
 import '../widgets.dart';
-import 'documents.dart';
+import '../trust.dart';
+import 'ai_check.dart';
+import 'order_detail.dart';
 
 /// Screen 2: Orders and tracking. Customers see their own orders and approve
 /// artwork; the owner sees the whole queue and moves jobs along.
@@ -154,8 +156,7 @@ class OrderCard extends StatelessWidget {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () =>
-            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DocumentsScreen(orderId: o.id))),
+        onTap: () => openOrder(context, o.id),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -223,27 +224,32 @@ class _OwnerAction extends StatelessWidget {
       return const FilledButton.tonal(onPressed: null, child: Text('Waiting for customer to approve artwork'));
     }
     if (o.stage == OrderStage.done) return const SizedBox.shrink();
+    if (o.stage == OrderStage.ready) {
+      // Handover is the last checkpoint: payment first, then the pickup QR.
+      return o.paid
+          ? FilledButton.tonalIcon(
+              onPressed: () => scanPickup(context, o),
+              icon: const Icon(Icons.qr_code_scanner),
+              label: const Text('Scan pickup QR'),
+            )
+          : FilledButton.tonalIcon(
+              onPressed: () =>
+                  Navigator.of(context)
+                      .push(MaterialPageRoute<void>(builder: (_) => AiCheckScreen(initialOrderId: o.id))),
+              icon: const Icon(Icons.auto_awesome),
+              label: const Text('Check payment'),
+            );
+    }
+    final step = ownerNextStep(o);
     final next = OrderStage.values[o.stage.index + 1];
-    final label = next == OrderStage.done ? 'Mark as collected' : 'Move to ${next.label}';
-    return Row(
-      children: [
-        Expanded(
-          child: ActionBuilder(
-            action: () => shop.advanceStage(o),
-            done: '#${o.id} is now ${next.label}. The customer sees the update.',
-            builder: (context, onPressed) =>
-                FilledButton.tonalIcon(onPressed: onPressed, icon: const Icon(Icons.arrow_forward), label: Text(label)),
-          ),
-        ),
-        if (!o.paid) ...[
-          const SizedBox(width: 8),
-          ActionBuilder(
-            action: () => shop.markPaid(o.id),
-            done: '#${o.id} marked as paid.',
-            builder: (context, onPressed) => OutlinedButton(onPressed: onPressed, child: const Text('Mark paid')),
-          ),
-        ],
-      ],
+    return ActionBuilder(
+      action: () => shop.advanceStage(o),
+      done: '#${o.id} is now ${next.label}. The customer sees the update.',
+      builder: (context, onPressed) => FilledButton.tonalIcon(
+        onPressed: onPressed,
+        icon: const Icon(Icons.arrow_forward),
+        label: Text(step?.label ?? 'Move to ${next.label}'),
+      ),
     );
   }
 }

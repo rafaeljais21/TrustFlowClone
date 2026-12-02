@@ -264,6 +264,9 @@ class MemoryShopRepository implements ShopRepository {
       );
     }
     final next = OrderStage.values[o.stage.index + 1];
+    if (next == OrderStage.done && !o.paid) {
+      throw const AppException('Confirm the payment before handing this order over.');
+    }
     _replaceOrder(o.copyWith(stage: next, needsApproval: next == OrderStage.artwork, note: stageNote(next)));
   }
 

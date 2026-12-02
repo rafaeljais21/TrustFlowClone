@@ -9,8 +9,10 @@ import 'package:trustflow/screens/ai_check.dart';
 import 'package:trustflow/screens/checkout.dart';
 import 'package:trustflow/screens/dashboard.dart';
 import 'package:trustflow/screens/documents.dart';
+import 'package:trustflow/screens/home.dart';
 import 'package:trustflow/screens/login.dart';
 import 'package:trustflow/screens/map.dart';
+import 'package:trustflow/screens/order_detail.dart';
 import 'package:trustflow/screens/orders.dart';
 import 'package:trustflow/screens/products.dart';
 import 'package:trustflow/screens/profile.dart';
@@ -20,6 +22,7 @@ import 'package:trustflow/screens/verify_shop.dart';
 import 'package:trustflow/state/app_cubit.dart';
 import 'package:trustflow/state/shop_cubit.dart';
 import 'package:trustflow/theme.dart';
+import 'package:trustflow/trust.dart';
 
 const _sizes = {
   'small phone': Size(320, 640),
@@ -35,12 +38,13 @@ Future<void> pumpScreen(
   double textScale = 1,
   ShopCubit? shop,
   bool dark = false,
+  String email = 'harrish@example.com',
 }) async {
   tester.view.physicalSize = size * 3;
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
   final app = AppCubit(MemoryAuthRepository());
-  await app.signIn('harrish@example.com', 'TrustFlow2026!');
+  await app.signIn(email, 'TrustFlow2026!');
   await tester.pumpWidget(
     MultiBlocProvider(
       providers: [
@@ -67,9 +71,17 @@ ShopCubit _shopWithCart() => _demoShop()
     const CartItem(productId: 'p-wedding', name: 'Wedding card A6', spec: '300gsm art card', qty: 200, unitPrice: 1.7),
   );
 
+/// Screens named "owner …" are checked while signed in as the owner.
+String _emailFor(String screen) => screen.startsWith('owner') ? 'owner@trustflow.test' : 'harrish@example.com';
+
 void main() {
   final screens = <String, Widget Function()>{
     'login': () => const LoginScreen(),
+    'customer home': () => CustomerHomeScreen(onStartOrder: () {}, onSeeOrders: () {}),
+    'owner today': () => OwnerTodayScreen(onSeeOrders: () {}, onSeeProducts: () {}),
+    'order trail': () => const OrderDetailScreen(orderId: 'TF-0148'),
+    'ready order trail': () => const OrderDetailScreen(orderId: 'TF-0139'),
+    'owner order trail': () => const OrderDetailScreen(orderId: 'TF-0148'),
     'orders': () => const OrdersScreen(),
     'owner orders': () => const OrdersScreen(ownerMode: true),
     'e-invoice': () => const DocumentsScreen(orderId: 'TF-0142'),
@@ -92,14 +104,21 @@ void main() {
       for (final scale in [1.0, 1.3]) {
         for (final MapEntry(key: name, value: build) in screens.entries) {
           testWidgets('$name, $sizeName, text ×$scale', (tester) async {
-            await pumpScreen(tester, build(), size: size, textScale: scale, shop: _shopWithCart());
+            await pumpScreen(
+              tester,
+              build(),
+              size: size,
+              textScale: scale,
+              shop: _shopWithCart(),
+              email: _emailFor(name),
+            );
           });
         }
       }
     }
     for (final MapEntry(key: name, value: build) in screens.entries) {
       testWidgets('$name, dark mode', (tester) async {
-        await pumpScreen(tester, build(), dark: true, shop: _shopWithCart());
+        await pumpScreen(tester, build(), dark: true, shop: _shopWithCart(), email: _emailFor(name));
       });
     }
   });
@@ -177,9 +196,78 @@ void main() {
     testWidgets('owner moves an order to the next stage', (tester) async {
       final shop = _demoShop();
       await pumpScreen(tester, const OrdersScreen(ownerMode: true), shop: shop);
-      await tester.tap(find.text('Move to Ready').first);
+      await tester.tap(find.text('Mark as ready').first);
       await tester.pumpAndSettle();
       expect(shop.state.orders.firstWhere((o) => o.id == 'TF-0142').stage, OrderStage.ready);
+    });
+  });
+
+  group('trust trail', () {
+    testWidgets('customer approves artwork from the order trail', (tester) async {
+      final shop = _demoShop();
+      await pumpScreen(tester, const OrderDetailScreen(orderId: 'TF-0148'), shop: shop);
+      expect(find.text('Trust trail'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Approve artwork'));
+      await tester.pumpAndSettle();
+      expect(shop.state.orders.firstWhere((o) => o.id == 'TF-0148').stage, OrderStage.printing);
+    });
+
+    testWidgets('customer home lists what needs them', (tester) async {
+      await pumpScreen(tester, CustomerHomeScreen(onStartOrder: () {}, onSeeOrders: () {}));
+      expect(find.text('Needs you'), findsOneWidget);
+      expect(find.text('Approve artwork'), findsOneWidget);
+      expect(find.text('Show pickup QR'), findsOneWidget);
+    });
+
+    test('an unpaid ready order asks the owner to check payment, not hand over', () {
+      final o = ShopOrder(
+        id: 'TF-9',
+        title: 'Flyers',
+        customer: 'A',
+        stage: OrderStage.ready,
+        subtotal: 10,
+        created: DateTime(2026),
+      );
+      expect(ownerNextStep(o)!.label, 'Check payment');
+      expect(ownerNextStep(o.copyWith(paid: true))!.label, 'Scan pickup QR');
+      expect(customerNextStep(o)!.label, 'Pay and collect');
+    });
+
+    test('a flagged receipt shows on the trail and blocks handover', () {
+      final o = ShopOrder(
+        id: 'TF-9',
+        title: 'Flyers',
+        customer: 'A',
+        stage: OrderStage.printing,
+        subtotal: 10,
+        created: DateTime(2026),
+      );
+      final inc = [
+        Incident(id: 'i', title: 'x', detail: '', orderId: 'TF-9', time: DateTime(2026), kind: IncidentKind.receipt),
+      ];
+      expect(trustTrail(o, incidents: inc)[1].state, CheckpointState.flagged);
+      expect(ownerNextStep(o, incidents: inc)!.label, 'Payment flagged');
+      expect(pickupMatches(pickupPayload(o), o), isTrue);
+    });
+
+    testWidgets('owner hands over a paid ready order only with the right pickup QR', (tester) async {
+      final shop = _demoShop();
+      await pumpScreen(
+        tester,
+        const OrderDetailScreen(orderId: 'TF-0139'),
+        shop: shop,
+        email: 'owner@trustflow.test',
+      );
+      await tester.tap(find.text('Open scanner'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pickup QR for #TF-0148'));
+      await tester.pumpAndSettle();
+      expect(shop.state.orders.firstWhere((o) => o.id == 'TF-0139').stage, OrderStage.ready);
+      await tester.tap(find.text('Open scanner'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pickup QR for #TF-0139'));
+      await tester.pumpAndSettle();
+      expect(shop.state.orders.firstWhere((o) => o.id == 'TF-0139').stage, OrderStage.done);
     });
   });
 
