@@ -6,6 +6,7 @@ import '../models.dart';
 import '../services.dart';
 import '../state/shop_cubit.dart';
 import '../widgets.dart';
+import 'qr_scanner.dart';
 
 /// Screen 9: AI receipt and QR check at the counter.
 class AiCheckScreen extends StatefulWidget {
@@ -101,12 +102,22 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
     }
   }
 
-  Future<void> _checkQr(QrSample sample) async {
+  Future<void> _scanCounterQr() async {
+    final payload = await scanQr(
+      context,
+      title: 'Scan counter QR',
+      hint: 'Point at the payment QR customers scan at your counter',
+      testCodes: [for (final q in qrSamples) TestCode(q.label, q.payload)],
+    );
+    if (payload != null && mounted) await _checkQr(payload);
+  }
+
+  Future<void> _checkQr(String payload) async {
     setState(() {
       _busy = true;
       _qr = null;
     });
-    final result = await aiService.checkQr(sample.payload, kShop);
+    final result = await aiService.checkQr(payload, kShop);
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -280,15 +291,11 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                for (final s in qrSamples)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: OutlinedButton.icon(
-                      onPressed: _busy ? null : () => _checkQr(s),
-                      icon: const Icon(Icons.qr_code_scanner),
-                      label: Text('Scan: ${s.label}'),
-                    ),
-                  ),
+                FilledButton.icon(
+                  onPressed: _busy ? null : _scanCounterQr,
+                  icon: const Icon(Icons.qr_code_scanner),
+                  label: const Text('Scan the counter QR'),
+                ),
                 const SizedBox(height: 8),
                 if (_busy)
                   const _Analysing()

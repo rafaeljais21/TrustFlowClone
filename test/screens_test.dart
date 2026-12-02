@@ -21,6 +21,7 @@ import 'package:trustflow/screens/vendor.dart';
 import 'package:trustflow/screens/verify_shop.dart';
 import 'package:trustflow/state/app_cubit.dart';
 import 'package:trustflow/state/shop_cubit.dart';
+import 'package:trustflow/services.dart';
 import 'package:trustflow/theme.dart';
 import 'package:trustflow/trust.dart';
 
@@ -164,6 +165,8 @@ void main() {
       await pumpScreen(tester, const VerifyShopScreen());
       await tester.tap(find.byIcon(Icons.qr_code_2));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Use a test code'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Sticker found on the table'));
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
@@ -199,6 +202,23 @@ void main() {
       await tester.tap(find.text('Mark as ready').first);
       await tester.pumpAndSettle();
       expect(shop.state.orders.firstWhere((o) => o.id == 'TF-0142').stage, OrderStage.ready);
+    });
+  });
+
+  group('QR parsing', () {
+    test('reads payee and merchant name from a DuitNow EMVCo QR', () {
+      String f(String tag, String v) => '$tag${v.length.toString().padLeft(2, '0')}$v';
+      final qr =
+          '${f('00', '01')}${f('01', '12')}'
+          '${f('26', f('00', 'A0000006150001') + f('02', 'DN-6012-8843'))}'
+          '${f('59', 'Kedai Cetak Maju Sdn Bhd')}${f('60', 'Batu Pahat')}6304ABCD';
+      final r = parseMerchantQr(qr);
+      expect(r.payee, 'DN-6012-8843');
+      expect(r.name, 'Kedai Cetak Maju Sdn Bhd');
+    });
+
+    test('a malformed QR does not crash the parser', () {
+      expect(parseMerchantQr('000201269999').payee, '');
     });
   });
 
@@ -260,10 +280,17 @@ void main() {
       );
       await tester.tap(find.text('Open scanner'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Use a test code'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Pickup QR for #TF-0148'));
+      await tester.pumpAndSettle();
+      expect(find.text('Wrong pickup QR'), findsOneWidget);
+      await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
       expect(shop.state.orders.firstWhere((o) => o.id == 'TF-0139').stage, OrderStage.ready);
       await tester.tap(find.text('Open scanner'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use a test code'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Pickup QR for #TF-0139'));
       await tester.pumpAndSettle();

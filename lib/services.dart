@@ -129,6 +129,42 @@ const qrSamples = [
   QrSample('Sticker found on the table', 'DUITNOW|DN-7731-0042|AL TRADING ENTERPRISE'),
 ];
 
+/// Reads the payee and merchant name from a payment QR. Handles real
+/// DuitNow / EMVCo QR codes (as printed on counter stickers), the test format
+/// `DUITNOW|payee|name`, and a bare shop code.
+({String payee, String name}) parseMerchantQr(String payload) {
+  final text = payload.trim();
+  if (text.startsWith('000201')) {
+    final fields = parseTlv(text);
+    var payee = '';
+    // Tags 26 to 51 hold the merchant account; inside, 00 is the scheme id.
+    for (var tag = 26; tag <= 51 && payee.isEmpty; tag++) {
+      final account = fields[tag.toString()];
+      if (account == null) continue;
+      final inner = parseTlv(account);
+      payee = inner['02'] ?? inner['01'] ?? inner.entries.where((e) => e.key != '00').firstOrNull?.value ?? '';
+    }
+    return (payee: payee, name: fields['59'] ?? '');
+  }
+  final parts = text.split('|');
+  return (payee: parts.length > 1 ? parts[1].trim() : text, name: parts.length > 2 ? parts[2].trim() : '');
+}
+
+/// EMVCo tag-length-value fields: two-digit tag, two-digit length, value.
+/// Stops at the first malformed field instead of throwing.
+Map<String, String> parseTlv(String data) {
+  final out = <String, String>{};
+  var i = 0;
+  while (i + 4 <= data.length) {
+    final tag = data.substring(i, i + 2);
+    final len = int.tryParse(data.substring(i + 2, i + 4));
+    if (len == null || i + 4 + len > data.length) break;
+    out[tag] = data.substring(i + 4, i + 4 + len);
+    i += 4 + len;
+  }
+  return out;
+}
+
 class QrCheckResult {
   const QrCheckResult({
     required this.scannedName,
@@ -225,9 +261,7 @@ class LocalAiService implements AiService {
   @override
   Future<QrCheckResult> checkQr(String payload, Merchant registered) async {
     await Future<void>.delayed(const Duration(milliseconds: 700));
-    final parts = payload.split('|');
-    final payee = parts.length > 1 ? parts[1].trim() : payload.trim();
-    final name = parts.length > 2 ? parts[2].trim() : '';
+    final (:payee, :name) = parseMerchantQr(payload);
     final byCode = payee.toUpperCase() == registered.code;
     return QrCheckResult(
       scannedName: byCode ? registered.name : (name.isEmpty ? 'Unknown merchant' : name),

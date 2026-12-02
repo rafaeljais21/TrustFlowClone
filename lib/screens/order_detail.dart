@@ -10,6 +10,7 @@ import '../trust.dart';
 import '../widgets.dart';
 import 'ai_check.dart';
 import 'documents.dart';
+import 'qr_scanner.dart';
 
 void openOrder(BuildContext context, String orderId) =>
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => OrderDetailScreen(orderId: orderId)));
@@ -417,42 +418,34 @@ class _OwnerNext extends StatelessWidget {
   }
 }
 
-/// Staff scan the customer's pickup QR. Camera scanning is not wired up yet,
-/// so staff pick one of two test codes: the right one or another order's.
+/// Staff scan the customer's pickup QR with the camera. Test codes (this
+/// order's QR and another order's) are offered for the demo.
 Future<void> scanPickup(BuildContext context, ShopOrder o) async {
   final shop = context.read<ShopCubit>();
   final other = shop.state.orders.where((x) => x.id != o.id).firstOrNull;
-  final payload = await showModalBottomSheet<String>(
-    context: context,
-    showDragHandle: true,
-    builder: (c) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const ListTile(
-            title: Text('Scan the customer\'s pickup QR', style: TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text('Test codes from the evaluation set'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.qr_code_2),
-            title: Text('Pickup QR for #${o.id}'),
-            subtitle: const Text('The customer collecting this job'),
-            onTap: () => Navigator.pop(c, pickupPayload(o)),
-          ),
-          if (other != null)
-            ListTile(
-              leading: const Icon(Icons.qr_code_2),
-              title: Text('Pickup QR for #${other.id}'),
-              subtitle: const Text('Someone collecting a different job'),
-              onTap: () => Navigator.pop(c, pickupPayload(other)),
-            ),
-        ],
-      ),
-    ),
+  final payload = await scanQr(
+    context,
+    title: 'Scan pickup QR',
+    hint: "Point at the pickup QR on the customer's phone",
+    testCodes: [
+      TestCode('Pickup QR for #${o.id}', pickupPayload(o), subtitle: 'The customer collecting this job'),
+      if (other != null)
+        TestCode('Pickup QR for #${other.id}', pickupPayload(other), subtitle: 'Someone collecting a different job'),
+    ],
   );
   if (payload == null || !context.mounted) return;
   if (!pickupMatches(payload, o)) {
-    showSnack(context, 'This QR is not for #${o.id}. Do not hand over this job.');
+    await showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        icon: Icon(Icons.gpp_bad, color: toneColors(c, Tone.danger).fg, size: 40),
+        title: const Text('Wrong pickup QR'),
+        content: Text(
+          'This QR is not for #${o.id}. Do not hand over this job. Ask the customer to open the right order.',
+        ),
+        actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
+      ),
+    );
     return;
   }
   await runAction(context, () => shop.advanceStage(o), done: 'QR matches. #${o.id} handed over.');

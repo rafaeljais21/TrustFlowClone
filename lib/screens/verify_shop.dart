@@ -6,6 +6,7 @@ import '../models.dart';
 import '../services.dart';
 import '../state/shop_cubit.dart';
 import '../widgets.dart';
+import 'qr_scanner.dart';
 
 /// Screen 7: customer checks the shop's payment QR before paying (QR Guard).
 class VerifyShopScreen extends StatefulWidget {
@@ -32,32 +33,14 @@ class _VerifyShopScreenState extends State<VerifyShopScreen> {
     });
   }
 
-  /// Camera scanning is not wired up yet, so the user picks one of the test
-  /// QR codes from the evaluation set.
   Future<void> _scan() async {
-    final payload = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (c) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const ListTile(
-              title: Text('Choose a QR to scan', style: TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Text('Test QR codes from the evaluation set'),
-            ),
-            for (final s in qrSamples)
-              ListTile(
-                leading: const Icon(Icons.qr_code_2),
-                title: Text(s.label),
-                subtitle: Text(s.payload, maxLines: 1, overflow: TextOverflow.ellipsis),
-                onTap: () => Navigator.pop(c, s.payload),
-              ),
-          ],
-        ),
-      ),
+    final payload = await scanQr(
+      context,
+      title: 'Scan shop QR',
+      hint: 'Point at the payment QR on the counter',
+      testCodes: [for (final q in qrSamples) TestCode(q.label, q.payload)],
     );
-    if (payload != null) await _check(payload);
+    if (payload != null && mounted) await _check(payload);
   }
 
   Future<void> _enterCode() async {
