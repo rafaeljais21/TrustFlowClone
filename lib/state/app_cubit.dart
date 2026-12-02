@@ -1,5 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../data/local_store.dart';
 import '../data/repository.dart';
 import '../models.dart';
 
@@ -13,6 +14,7 @@ class AppState {
     this.darkMode = false,
     this.largeText = false,
     this.malay = false,
+    this.biometricLock = false,
   });
 
   final AuthStatus status;
@@ -21,6 +23,9 @@ class AppState {
   final bool largeText;
   final bool malay;
 
+  /// Ask for a fingerprint (or the phone's PIN) when the app opens.
+  final bool biometricLock;
+
   bool get loggedIn => status == AuthStatus.signedIn && profile != null;
   Role get role => profile?.role ?? Role.customer;
   String get name => profile?.name ?? '';
@@ -28,22 +33,40 @@ class AppState {
   bool get proPlan => profile?.proPlan ?? false;
   String get initials => profile?.initials ?? '?';
 
-  AppState withProfile(AuthStatus status, UserProfile? profile) =>
-      AppState(status: status, profile: profile, darkMode: darkMode, largeText: largeText, malay: malay);
+  AppState withProfile(AuthStatus status, UserProfile? profile) => AppState(
+    status: status,
+    profile: profile,
+    darkMode: darkMode,
+    largeText: largeText,
+    malay: malay,
+    biometricLock: biometricLock,
+  );
 
-  AppState copyWith({bool? darkMode, bool? largeText, bool? malay}) => AppState(
+  AppState copyWith({bool? darkMode, bool? largeText, bool? malay, bool? biometricLock}) => AppState(
     status: status,
     profile: profile,
     darkMode: darkMode ?? this.darkMode,
     largeText: largeText ?? this.largeText,
     malay: malay ?? this.malay,
+    biometricLock: biometricLock ?? this.biometricLock,
   );
 }
 
 class AppCubit extends Cubit<AppState> {
-  AppCubit(this._auth) : super(const AppState());
+  /// Settings saved on this phone are restored straight away.
+  AppCubit(this._auth, {LocalStore? store}) : _store = store ?? MemoryLocalStore(), super(const AppState()) {
+    emit(
+      state.copyWith(
+        darkMode: _store.getBool(Prefs.darkMode),
+        largeText: _store.getBool(Prefs.largeText),
+        malay: _store.getBool(Prefs.malay),
+        biometricLock: _store.getBool(Prefs.biometricLock),
+      ),
+    );
+  }
 
   final AuthRepository _auth;
+  final LocalStore _store;
 
   /// Picks up a saved session so users stay signed in between launches.
   Future<void> restoreSession() async {
@@ -83,7 +106,23 @@ class AppCubit extends Cubit<AppState> {
     if (p != null) emit(state.withProfile(state.status, p.copyWith(proPlan: value)));
   }
 
-  void setDarkMode(bool value) => emit(state.copyWith(darkMode: value));
-  void setLargeText(bool value) => emit(state.copyWith(largeText: value));
-  void setMalay(bool value) => emit(state.copyWith(malay: value));
+  void setDarkMode(bool value) {
+    emit(state.copyWith(darkMode: value));
+    _store.setBool(Prefs.darkMode, value);
+  }
+
+  void setLargeText(bool value) {
+    emit(state.copyWith(largeText: value));
+    _store.setBool(Prefs.largeText, value);
+  }
+
+  void setMalay(bool value) {
+    emit(state.copyWith(malay: value));
+    _store.setBool(Prefs.malay, value);
+  }
+
+  void setBiometricLock(bool value) {
+    emit(state.copyWith(biometricLock: value));
+    _store.setBool(Prefs.biometricLock, value);
+  }
 }

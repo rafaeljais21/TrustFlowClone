@@ -3,8 +3,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'config.dart';
+import 'data/local_store.dart';
 import 'data/repository.dart';
 import 'data/supabase_repository.dart';
+import 'screens/lock.dart';
 import 'screens/login.dart';
 import 'screens/shell.dart';
 import 'state/app_cubit.dart';
@@ -15,21 +17,25 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Supabase.initialize(url: supabaseUrl, publishableKey: supabasePublishableKey);
   final client = Supabase.instance.client;
-  runApp(TrustFlowApp(auth: SupabaseAuthRepository(client), shop: SupabaseShopRepository(client)));
+  final store = await PrefsLocalStore.open();
+  runApp(TrustFlowApp(auth: SupabaseAuthRepository(client), shop: SupabaseShopRepository(client), store: store));
 }
 
 class TrustFlowApp extends StatelessWidget {
-  const TrustFlowApp({super.key, required this.auth, required this.shop});
+  const TrustFlowApp({super.key, required this.auth, required this.shop, this.store});
 
   final AuthRepository auth;
   final ShopRepository shop;
+
+  /// Settings and cart kept on the phone; tests leave it out.
+  final LocalStore? store;
 
   @override
   Widget build(BuildContext context) {
     return MultiBlocProvider(
       providers: [
-        BlocProvider(create: (_) => AppCubit(auth)..restoreSession()),
-        BlocProvider(create: (_) => ShopCubit(shop)),
+        BlocProvider(create: (_) => AppCubit(auth, store: store)..restoreSession()),
+        BlocProvider(create: (_) => ShopCubit(shop, store: store)),
       ],
       // Live data follows the signed-in user: start it at sign-in, drop it
       // (and the cart) at sign-out.
@@ -91,7 +97,12 @@ class _RootGateState extends State<RootGate> {
         if (!_minimumSplashDone || app.status == AuthStatus.unknown) return const SplashScreen();
         return AnimatedSwitcher(
           duration: const Duration(milliseconds: 300),
-          child: app.loggedIn ? RoleShell(key: ValueKey(app.profile!.id), role: app.role) : const LoginScreen(),
+          child: app.loggedIn
+              ? AppLockGate(
+                  key: ValueKey(app.profile!.id),
+                  child: RoleShell(role: app.role),
+                )
+              : const LoginScreen(),
         );
       },
     );

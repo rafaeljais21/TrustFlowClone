@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../data/local_store.dart';
 import '../data/repository.dart';
 import '../models.dart';
 
@@ -91,15 +92,18 @@ class ShopState {
 }
 
 class ShopCubit extends Cubit<ShopState> {
-  ShopCubit(this._repo) : super(const ShopState());
+  ShopCubit(this._repo, {LocalStore? store}) : _store = store ?? MemoryLocalStore(), super(const ShopState());
 
   final ShopRepository _repo;
+
+  /// Keeps the cart on this phone, so closing the app does not lose it.
+  final LocalStore _store;
   final _subs = <StreamSubscription<Object?>>[];
 
   /// Starts listening to the data the signed-in user may see.
   void connect() {
     _cancel();
-    emit(const ShopState());
+    emit(ShopState(cart: _store.loadCart()));
     void listen<T>(Stream<T> stream, ShopState Function(T) apply) {
       _subs.add(
         stream.listen(
@@ -121,6 +125,7 @@ class ShopCubit extends Cubit<ShopState> {
   /// Stops listening and forgets the previous user's data and cart.
   void disconnect() {
     _cancel();
+    _store.saveCart(const []);
     emit(const ShopState());
   }
 
@@ -150,6 +155,7 @@ class ShopCubit extends Cubit<ShopState> {
     final order = await _repo.placeOrder(state.cart, deliveryFee: deliveryFee, paymentRef: paymentRef);
     // Show the new order straight away; the live stream confirms it shortly.
     emit(state.copyWith(cart: const [], orders: [order, ...state.orders.where((o) => o.id != order.id)]));
+    _store.saveCart(const []);
     return order;
   }
 
@@ -161,9 +167,14 @@ class ShopCubit extends Cubit<ShopState> {
 
   // Cart (kept on this phone).
 
-  void addToCart(CartItem item) => emit(state.copyWith(cart: [...state.cart, item]));
+  void addToCart(CartItem item) => _setCart([...state.cart, item]);
 
-  void removeFromCart(int index) => emit(state.copyWith(cart: [...state.cart]..removeAt(index)));
+  void removeFromCart(int index) => _setCart([...state.cart]..removeAt(index));
+
+  void _setCart(List<CartItem> cart) {
+    emit(state.copyWith(cart: cart));
+    _store.saveCart(cart);
+  }
 
   // AI checks
 

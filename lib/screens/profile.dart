@@ -6,6 +6,7 @@ import '../models.dart';
 import '../services.dart';
 import '../state/app_cubit.dart';
 import '../widgets.dart';
+import 'lock.dart';
 
 /// Screen 12: profile, settings and plans.
 class ProfileScreen extends StatelessWidget {
@@ -135,6 +136,24 @@ class ProfileScreen extends StatelessWidget {
                       title: Text(context.tr('Dark mode', 'Mod gelap')),
                       value: app.darkMode,
                       onChanged: cubit.setDarkMode,
+                    ),
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.fingerprint),
+                      title: Text(context.tr('Fingerprint lock', 'Kunci cap jari')),
+                      subtitle: Text(
+                        context.tr('Ask for it when TrustFlow opens', 'Diminta setiap kali TrustFlow dibuka'),
+                      ),
+                      value: app.biometricLock,
+                      onChanged: (on) async {
+                        if (!on) return cubit.setBiometricLock(false);
+                        // Prove it works before relying on it, so nobody locks themselves out.
+                        if (await confirmItsYou('Turn on fingerprint lock')) {
+                          cubit.setBiometricLock(true);
+                        } else if (context.mounted) {
+                          showSnack(context, 'Set up a fingerprint or screen lock on your phone first.');
+                        }
+                      },
                     ),
                     const Divider(height: 1),
                     ListTile(

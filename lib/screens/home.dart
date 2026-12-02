@@ -376,10 +376,9 @@ class OwnerTodayScreen extends StatelessWidget {
     void push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
     return _HomeFrame(
-      title: '${_greeting(context)}, ${_firstName(name)}',
-      subtitle: total == 0
-          ? context.tr('Everything is up to date.', 'Semua sudah dikemas kini.')
-          : '$total ${context.tr('things need you today.', 'perkara perlu tindakan anda hari ini.')}',
+      title: _greeting(context),
+      subtitle:
+          '$name · ${total == 0 ? context.tr('Everything is up to date.', 'Semua sudah dikemas kini.') : '$total ${context.tr('things need you today.', 'perkara perlu tindakan anda hari ini.')}'}',
       children: [
         // Counter tools: the two checks staff run with a customer in front of them.
         Row(

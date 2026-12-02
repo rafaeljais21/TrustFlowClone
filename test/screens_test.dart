@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:trustflow/data/local_store.dart';
 import 'package:trustflow/data/memory_repository.dart';
 import 'package:trustflow/data/repository.dart';
 import 'package:trustflow/models.dart';
@@ -10,6 +11,7 @@ import 'package:trustflow/screens/checkout.dart';
 import 'package:trustflow/screens/dashboard.dart';
 import 'package:trustflow/screens/documents.dart';
 import 'package:trustflow/screens/home.dart';
+import 'package:trustflow/screens/lock.dart';
 import 'package:trustflow/screens/login.dart';
 import 'package:trustflow/screens/map.dart';
 import 'package:trustflow/screens/order_detail.dart';
@@ -295,6 +297,64 @@ void main() {
       await tester.tap(find.text('Pickup QR for #TF-0139'));
       await tester.pumpAndSettle();
       expect(shop.state.orders.firstWhere((o) => o.id == 'TF-0139').stage, OrderStage.done);
+    });
+  });
+
+  group('kept on the phone', () {
+    test('settings survive closing the app', () {
+      final store = MemoryLocalStore();
+      AppCubit(MemoryAuthRepository(), store: store)
+        ..setDarkMode(true)
+        ..setMalay(true)
+        ..setBiometricLock(true);
+      final reopened = AppCubit(MemoryAuthRepository(), store: store).state;
+      expect(reopened.darkMode, isTrue);
+      expect(reopened.malay, isTrue);
+      expect(reopened.biometricLock, isTrue);
+      expect(reopened.largeText, isFalse);
+    });
+
+    test('the cart survives closing the app and is cleared at sign-out', () async {
+      final store = MemoryLocalStore();
+      const item = CartItem(
+        productId: 'p-flyer',
+        name: 'Flyer',
+        spec: 'A5',
+        qty: 500,
+        unitPrice: 0.4,
+        lamination: true,
+      );
+      ShopCubit(MemoryShopRepository.demo(), store: store)
+        ..connect()
+        ..addToCart(item);
+      final reopened = ShopCubit(MemoryShopRepository.demo(), store: store)..connect();
+      expect(reopened.state.cart.single.qty, 500);
+      expect(reopened.state.cart.single.lamination, isTrue);
+      reopened.disconnect();
+      expect(store.loadCart(), isEmpty);
+    });
+
+    test('cart items round-trip through JSON', () {
+      const item = CartItem(productId: 'p', name: 'N', spec: 'S', qty: 3, unitPrice: 1.5);
+      final back = cartItemFromJson(cartItemToJson(item));
+      expect((back.productId, back.qty, back.unitPrice, back.lamination), ('p', 3, 1.5, false));
+    });
+
+    testWidgets('fingerprint lock covers the app until unlocked', (tester) async {
+      final store = MemoryLocalStore()..setBool(Prefs.biometricLock, true);
+      final app = AppCubit(MemoryAuthRepository(), store: store);
+      await tester.pumpWidget(
+        BlocProvider.value(
+          value: app,
+          child: const MaterialApp(home: AppLockGate(child: Text('secret orders'))),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('TrustFlow is locked'), findsOneWidget);
+      expect(find.text('secret orders'), findsNothing);
+      app.setBiometricLock(false);
+      await tester.pumpAndSettle();
+      expect(find.text('secret orders'), findsOneWidget);
     });
   });
 
