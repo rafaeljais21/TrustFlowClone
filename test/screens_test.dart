@@ -237,8 +237,8 @@ void main() {
     testWidgets('customer home lists what needs them', (tester) async {
       await pumpScreen(tester, CustomerHomeScreen(onStartOrder: () {}, onSeeOrders: () {}));
       expect(find.text('Needs you'), findsOneWidget);
-      expect(find.text('Approve artwork'), findsOneWidget);
-      expect(find.text('Show pickup QR'), findsOneWidget);
+      expect(find.textContaining('Approve artwork'), findsOneWidget);
+      expect(find.textContaining('Show pickup QR'), findsOneWidget);
     });
 
     test('an unpaid ready order asks the owner to check payment, not hand over', () {

@@ -386,7 +386,7 @@ class _ReceiptThumb extends StatelessWidget {
             line(70, Colors.black12),
             line(60, Colors.black12),
             const SizedBox(height: 10),
-            line(70, const Color(0xFFFCE3B0)),
+            line(70, Theme.of(context).colorScheme.secondaryContainer),
             line(50, Colors.black12),
           ],
         ),
@@ -471,7 +471,7 @@ class _RiskCard extends StatelessWidget {
                       Icon(
                         r.ok ? Icons.check_circle : Icons.warning_amber,
                         size: 20,
-                        color: r.ok ? const Color(0xFF1E7B34) : toneColors(context, Tone.warning).fg,
+                        color: r.ok ? Theme.of(context).colorScheme.primary : toneColors(context, Tone.warning).fg,
                       ),
                       const SizedBox(width: 8),
                       Expanded(child: Text(r.text, style: t.textTheme.bodyLarge)),

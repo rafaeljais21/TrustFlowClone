@@ -65,7 +65,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.check_circle, color: Color(0xFF1E7B34), size: 40),
+        icon: Icon(Icons.check_circle, color: Theme.of(context).colorScheme.primary, size: 40),
         title: Text(order.paid ? 'Payment received' : 'Order placed'),
         content: Text(
           order.paid

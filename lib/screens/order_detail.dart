@@ -274,8 +274,8 @@ class NextStepCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'NEXT STEP',
-              style: t.textTheme.labelSmall?.copyWith(color: c.fg, letterSpacing: 1.2, fontWeight: FontWeight.w700),
+              'Next step',
+              style: t.textTheme.labelMedium?.copyWith(color: c.fg, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 4),
             Text(

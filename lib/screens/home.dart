@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../brand.dart';
 import '../l10n.dart';
 import '../models.dart';
 import '../state/app_cubit.dart';
@@ -21,6 +22,14 @@ String _greeting(BuildContext context) {
       : h < 18
       ? context.tr('Good afternoon', 'Selamat petang')
       : context.tr('Good evening', 'Selamat malam');
+}
+
+const _weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const _monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+String _today() {
+  final d = DateTime.now();
+  return '${_weekdays[d.weekday - 1]}, ${d.day} ${_monthNames[d.month - 1]}';
 }
 
 /// Shared page frame for the two home screens.
@@ -45,7 +54,20 @@ class _HomeFrame extends StatelessWidget {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
                     children: [
-                      Text(title, style: t.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w600)),
+                      Row(
+                        children: [
+                          const TrustMark(size: 22),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              _today(),
+                              style: t.textTheme.labelLarge?.copyWith(color: t.colorScheme.onSurfaceVariant),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Text(title, style: t.textTheme.headlineMedium),
                       const SizedBox(height: 4),
                       Text(subtitle, style: t.textTheme.bodyLarge?.copyWith(color: t.colorScheme.onSurfaceVariant)),
                       const SizedBox(height: 20),
@@ -75,7 +97,14 @@ class _SectionTitle extends StatelessWidget {
           Flexible(child: Text(text, style: t.textTheme.titleLarge)),
           if (count != null && count! > 0) ...[
             const SizedBox(width: 8),
-            Badge(label: Text('$count'), backgroundColor: t.colorScheme.error),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(color: t.colorScheme.onSurface, borderRadius: BorderRadius.circular(6)),
+              child: Text(
+                '$count',
+                style: t.textTheme.labelMedium?.copyWith(color: t.colorScheme.surface, fontWeight: FontWeight.w800),
+              ),
+            ),
           ],
         ],
       ),
@@ -83,7 +112,26 @@ class _SectionTitle extends StatelessWidget {
   }
 }
 
-/// A "this needs you" row: what, why, and a button that does it.
+/// Rows in one card with hairlines between them, like a ledger page.
+class _Group extends StatelessWidget {
+  const _Group({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: const EdgeInsets.only(bottom: 12),
+    clipBehavior: Clip.antiAlias,
+    child: Column(
+      children: [
+        for (var i = 0; i < children.length; i++) ...[if (i > 0) const Divider(height: 1), children[i]],
+      ],
+    ),
+  );
+}
+
+/// A "this needs you" row: what, why, and what to do. The stripe on the left
+/// carries the status colour so the row itself can stay ink on paper.
 class _ActionCard extends StatelessWidget {
   const _ActionCard({
     required this.icon,
@@ -104,43 +152,56 @@ class _ActionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
-    final c = toneColors(context, tone);
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(color: c.bg, borderRadius: BorderRadius.circular(12)),
-                child: Icon(icon, color: c.fg),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
+    final s = t.colorScheme;
+    final stripe = switch (tone) {
+      Tone.danger => s.error,
+      Tone.warning => s.secondary,
+      Tone.success => s.primary,
+      _ => s.outline,
+    };
+    final actionColor = switch (tone) {
+      Tone.danger => s.error,
+      Tone.success => s.primary,
+      _ => s.onSurface,
+    };
+    return InkWell(
+      onTap: onTap,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(width: 4, color: stripe),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
+                child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-                    Text(subtitle, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
-                    const SizedBox(height: 6),
-                    Text(
-                      action,
-                      style: t.textTheme.labelLarge?.copyWith(
-                        color: t.colorScheme.primary,
-                        fontWeight: FontWeight.w700,
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Icon(icon, size: 22, color: s.onSurfaceVariant),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(title, style: t.textTheme.titleMedium),
+                          const SizedBox(height: 2),
+                          Text(subtitle, style: t.textTheme.bodyMedium?.copyWith(color: s.onSurfaceVariant)),
+                          const SizedBox(height: 8),
+                          Text(
+                            '$action  →',
+                            style: t.textTheme.labelLarge?.copyWith(color: actionColor, fontWeight: FontWeight.w800),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right, color: t.colorScheme.onSurfaceVariant),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -309,15 +370,19 @@ class CustomerHomeScreen extends StatelessWidget {
         if (needsMe.isEmpty)
           _AllClear(context.tr('Nothing needs you right now.', 'Tiada apa yang perlu anda buat sekarang.'))
         else
-          for (final o in needsMe)
-            _ActionCard(
-              icon: o.needsApproval ? Icons.brush : Icons.qr_code_2,
-              tone: o.needsApproval ? Tone.warning : Tone.success,
-              title: o.title,
-              subtitle: customerNextStep(o)!.explanation,
-              action: customerNextStep(o)!.label,
-              onTap: () => o.needsApproval ? openOrder(context, o.id) : showPickupQr(context, o),
-            ),
+          _Group(
+            children: [
+              for (final o in needsMe)
+                _ActionCard(
+                  icon: o.needsApproval ? Icons.brush_outlined : Icons.qr_code_2,
+                  tone: o.needsApproval ? Tone.warning : Tone.success,
+                  title: o.title,
+                  subtitle: customerNextStep(o)!.explanation,
+                  action: customerNextStep(o)!.label,
+                  onTap: () => o.needsApproval ? openOrder(context, o.id) : showPickupQr(context, o),
+                ),
+            ],
+          ),
         const SizedBox(height: 8),
         Row(
           children: [
@@ -397,6 +462,7 @@ class OwnerTodayScreen extends StatelessWidget {
                 icon: Icons.qr_code_2,
                 title: context.tr('Check counter QR', 'Semak QR kaunter'),
                 subtitle: context.tr('Catch swapped stickers', 'Kesan pelekat ditukar'),
+                primary: false,
                 onTap: () => push(const AiCheckScreen(qrMode: true)),
               ),
             ),
@@ -405,43 +471,48 @@ class OwnerTodayScreen extends StatelessWidget {
         const SizedBox(height: 16),
         _SectionTitle(context.tr('Needs you', 'Perlu tindakan anda'), count: total),
         if (total == 0) _AllClear(context.tr('Nothing is waiting for you.', 'Tiada apa yang menunggu.')),
-        for (final v in vendorChanges)
-          _ActionCard(
-            icon: Icons.account_balance,
-            tone: Tone.danger,
-            title: '${v.companyName} changed bank details',
-            subtitle: 'Call them on a number you already know before you pay them again.',
-            action: 'Review the change',
-            onTap: () => push(const DashboardScreen()),
-          ),
-        for (final (:order, :step) in orderSteps)
-          _ActionCard(
-            icon: switch (step.label) {
-              'Payment flagged' => Icons.gpp_bad,
-              'Check payment' => Icons.payments,
-              'Scan pickup QR' => Icons.qr_code_scanner,
-              'Mark as ready' => Icons.inventory_2,
-              _ => Icons.brush,
-            },
-            tone: switch (step.label) {
-              'Payment flagged' => Tone.danger,
-              'Check payment' => Tone.warning,
-              'Scan pickup QR' => Tone.success,
-              _ => Tone.info,
-            },
-            title: '${order.title} · #${order.id}',
-            subtitle: '${order.customer} · ${step.explanation}',
-            action: step.label,
-            onTap: () => openOrder(context, order.id),
-          ),
-        for (final p in lowStock)
-          _ActionCard(
-            icon: Icons.warning_amber,
-            tone: Tone.warning,
-            title: '${p.name} is running low',
-            subtitle: '${count(p.stock)} ${p.stockUnit} left, reorder at ${count(p.reorderAt)}.',
-            action: 'Restock',
-            onTap: onSeeProducts,
+        if (total > 0)
+          _Group(
+            children: [
+              for (final v in vendorChanges)
+                _ActionCard(
+                  icon: Icons.account_balance_outlined,
+                  tone: Tone.danger,
+                  title: '${v.companyName} changed bank details',
+                  subtitle: 'Call them on a number you already know before you pay them again.',
+                  action: 'Review the change',
+                  onTap: () => push(const DashboardScreen()),
+                ),
+              for (final (:order, :step) in orderSteps)
+                _ActionCard(
+                  icon: switch (step.label) {
+                    'Payment flagged' => Icons.gpp_bad_outlined,
+                    'Check payment' => Icons.payments_outlined,
+                    'Scan pickup QR' => Icons.qr_code_scanner,
+                    'Mark as ready' => Icons.inventory_2_outlined,
+                    _ => Icons.brush_outlined,
+                  },
+                  tone: switch (step.label) {
+                    'Payment flagged' => Tone.danger,
+                    'Check payment' => Tone.warning,
+                    'Scan pickup QR' => Tone.success,
+                    _ => Tone.info,
+                  },
+                  title: '${order.title} · #${order.id}',
+                  subtitle: '${order.customer} · ${step.explanation}',
+                  action: step.label,
+                  onTap: () => openOrder(context, order.id),
+                ),
+              for (final p in lowStock)
+                _ActionCard(
+                  icon: Icons.inventory_outlined,
+                  tone: Tone.warning,
+                  title: '${p.name} is running low',
+                  subtitle: '${count(p.stock)} ${p.stockUnit} left, reorder at ${count(p.reorderAt)}.',
+                  action: 'Restock',
+                  onTap: onSeeProducts,
+                ),
+            ],
           ),
         if (waitingOnCustomer > 0)
           Padding(
@@ -498,8 +569,15 @@ class OwnerTodayScreen extends StatelessWidget {
 }
 
 class _CounterButton extends StatelessWidget {
-  const _CounterButton({required this.icon, required this.title, required this.subtitle, required this.onTap});
+  const _CounterButton({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.primary = true,
+  });
 
+  final bool primary;
   final IconData icon;
   final String title;
   final String subtitle;
@@ -509,9 +587,13 @@ class _CounterButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final s = t.colorScheme;
+    final fg = primary ? s.onPrimary : s.onSurface;
     return Material(
-      color: s.primary,
-      borderRadius: BorderRadius.circular(20),
+      color: primary ? s.primary : s.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: primary ? BorderSide.none : BorderSide(color: s.onSurface, width: 1.5),
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -520,13 +602,14 @@ class _CounterButton extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, color: s.onPrimary, size: 32),
-              const SizedBox(height: 12),
+              Icon(icon, color: fg, size: 28),
+              const SizedBox(height: 18),
               Text(
                 title,
-                style: t.textTheme.titleMedium?.copyWith(color: s.onPrimary, fontWeight: FontWeight.w700),
+                style: t.textTheme.titleMedium?.copyWith(color: fg, fontWeight: FontWeight.w800),
               ),
-              Text(subtitle, style: t.textTheme.bodySmall?.copyWith(color: s.onPrimary)),
+              const SizedBox(height: 2),
+              Text(subtitle, style: t.textTheme.bodySmall?.copyWith(color: fg.withValues(alpha: 0.8))),
             ],
           ),
         ),

@@ -129,7 +129,10 @@ class _VerifyShopScreenState extends State<VerifyShopScreen> {
                 Card(
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
-                    side: BorderSide(color: r.ok ? const Color(0xFF1E7B34) : t.colorScheme.error, width: 1.5),
+                    side: BorderSide(
+                      color: r.ok ? Theme.of(context).colorScheme.primary : t.colorScheme.error,
+                      width: 1.5,
+                    ),
                   ),
                   child: Padding(
                     padding: const EdgeInsets.all(16),
@@ -140,14 +143,14 @@ class _VerifyShopScreenState extends State<VerifyShopScreen> {
                           children: [
                             Icon(
                               r.ok ? Icons.verified_user : Icons.gpp_bad,
-                              color: r.ok ? const Color(0xFF1E7B34) : t.colorScheme.error,
+                              color: r.ok ? Theme.of(context).colorScheme.primary : t.colorScheme.error,
                             ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 r.ok ? 'Registered merchant' : 'Do not pay: QR does not match',
                                 style: t.textTheme.titleMedium?.copyWith(
-                                  color: r.ok ? const Color(0xFF1E7B34) : t.colorScheme.error,
+                                  color: r.ok ? Theme.of(context).colorScheme.primary : t.colorScheme.error,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),

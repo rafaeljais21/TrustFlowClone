@@ -148,7 +148,9 @@ class _MapScreenState extends State<MapScreen> {
       children: [
         Semantics(
           label: 'Map showing Kedai Cetak Maju in Parit Raja',
-          child: CustomPaint(painter: _MapPainter(showUser: _locationAllowed)),
+          child: CustomPaint(
+            painter: _MapPainter(showUser: _locationAllowed, pin: Theme.of(context).colorScheme.primary),
+          ),
         ),
         Positioned(
           top: 8,
@@ -192,7 +194,9 @@ class _MapScreenState extends State<MapScreen> {
 }
 
 class _MapPainter extends CustomPainter {
-  _MapPainter({required this.showUser});
+  _MapPainter({required this.showUser, required this.pin});
+
+  final Color pin;
 
   final bool showUser;
 
@@ -226,7 +230,7 @@ class _MapPainter extends CustomPainter {
     canvas.drawLine(Offset(w * 0.67, 0), Offset(w * 0.67, h * 0.8), road);
     // Shop pin
     final shop = Offset(w * 0.5, h * 0.24);
-    canvas.drawCircle(shop, 20, Paint()..color = const Color(0xFF1F5AA6));
+    canvas.drawCircle(shop, 20, Paint()..color = pin);
     final icon = TextPainter(
       text: TextSpan(
         text: String.fromCharCode(Icons.storefront.codePoint),
@@ -238,12 +242,12 @@ class _MapPainter extends CustomPainter {
     // User
     if (showUser) {
       final me = Offset(w * 0.18, h * 0.73);
-      canvas.drawCircle(me, 14, Paint()..color = const Color(0x331F5AA6));
+      canvas.drawCircle(me, 14, Paint()..color = pin.withValues(alpha: 0.2));
       canvas.drawCircle(me, 7, Paint()..color = Colors.white);
-      canvas.drawCircle(me, 5, Paint()..color = const Color(0xFF1F5AA6));
+      canvas.drawCircle(me, 5, Paint()..color = pin);
     }
   }
 
   @override
-  bool shouldRepaint(_MapPainter old) => old.showUser != showUser;
+  bool shouldRepaint(_MapPainter old) => old.showUser != showUser || old.pin != pin;
 }

@@ -151,7 +151,7 @@ class _QuoteScreenState extends State<QuoteScreen> {
                           Icon(
                             _aiFilled! > 0 ? Icons.check_circle : Icons.info,
                             size: 18,
-                            color: _aiFilled! > 0 ? const Color(0xFF1E7B34) : t.colorScheme.error,
+                            color: _aiFilled! > 0 ? Theme.of(context).colorScheme.primary : t.colorScheme.error,
                           ),
                           const SizedBox(width: 6),
                           Expanded(

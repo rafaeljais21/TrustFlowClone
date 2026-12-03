@@ -7,15 +7,17 @@ import 'models.dart';
 
 enum Tone { success, warning, danger, info, neutral }
 
-/// Background and text colours for status chips. The fixed pairs meet the
-/// 4.5:1 contrast target in both light and dark mode.
+/// Background and text colours for status chips, from the theme so they
+/// work in light and dark mode. Every pair meets the 4.5:1 contrast target.
+/// Green means verified or paid, amber means waiting, red means stop; "info"
+/// is plain ink so colour keeps its meaning.
 ({Color bg, Color fg}) toneColors(BuildContext context, Tone tone) {
   final s = Theme.of(context).colorScheme;
   return switch (tone) {
-    Tone.success => (bg: const Color(0xFFCDEFD6), fg: const Color(0xFF0F5223)),
-    Tone.warning => (bg: const Color(0xFFFCE3B0), fg: const Color(0xFF5C3B00)),
-    Tone.danger => (bg: const Color(0xFFFADAD7), fg: const Color(0xFF8C1D18)),
-    Tone.info => (bg: s.primaryContainer, fg: s.onPrimaryContainer),
+    Tone.success => (bg: s.primaryContainer, fg: s.onPrimaryContainer),
+    Tone.warning => (bg: s.secondaryContainer, fg: s.onSecondaryContainer),
+    Tone.danger => (bg: s.errorContainer, fg: s.onErrorContainer),
+    Tone.info => (bg: s.surfaceContainerHigh, fg: s.onSurface),
     Tone.neutral => (bg: s.surfaceContainerHighest, fg: s.onSurfaceVariant),
   };
 }
