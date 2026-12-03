@@ -6,6 +6,7 @@ library;
 import 'package:flutter/material.dart';
 
 import 'models.dart';
+import 'pdf_documents.dart';
 
 enum CheckpointState { done, current, waiting, flagged }
 
@@ -53,9 +54,17 @@ List<Checkpoint> trustTrail(ShopOrder o, {List<Incident> incidents = const []}) 
     payment = Checkpoint(
       title: 'Payment confirmed',
       detail: 'Paid ${rm(o.total)} online · ${o.paymentRef}',
-      proof: 'Confirmed by the payment gateway, not a screenshot',
+      proof: 'Confirmed by the shop in its PayPal account, not taken from a screenshot',
       icon: Icons.verified,
       state: CheckpointState.done,
+    );
+  } else if (o.paymentRef != null) {
+    payment = Checkpoint(
+      title: 'Payment sent',
+      detail: 'Paid ${rm(o.total)} online · ${o.paymentRef}',
+      proof: 'The shop confirms the money arrived before it counts as paid',
+      icon: Icons.hourglass_top,
+      state: CheckpointState.current,
     );
   } else if (o.paid) {
     payment = Checkpoint(
@@ -163,6 +172,12 @@ NextStep? ownerNextStep(ShopOrder o, {List<Incident> incidents = const []}) {
   if (!o.paid && flagged) {
     return const NextStep('Payment flagged', 'Do not release this order until your bank app shows the money.');
   }
+  if (!o.paid && o.paymentRef != null) {
+    return NextStep(
+      'Confirm online payment',
+      'The customer reports paying ${rm(o.total)} online (${o.paymentRef}). Check your PayPal account.',
+    );
+  }
   if (o.needsApproval) return null;
   return switch (o.stage) {
     OrderStage.pending => const NextStep('Send artwork proof', 'Prepare the proof and send it to the customer.'),
@@ -173,4 +188,23 @@ NextStep? ownerNextStep(ShopOrder o, {List<Incident> incidents = const []}) {
           : const NextStep('Check payment', 'Check the customer\'s receipt before handing the job over.'),
     _ => null,
   };
+}
+
+enum DocumentCheck { genuine, notPaid, altered, unknownOrder, notTrustFlow }
+
+/// Checks a scanned e-receipt QR against the live order. The QR itself is
+/// plain text, so it proves nothing on its own: the order in the database is
+/// the truth, and the QR only says which order to look at.
+({DocumentCheck result, ShopOrder? order}) checkDocumentQr(String payload, List<ShopOrder> orders) {
+  final parts = payload.trim().split('|');
+  if (parts.length != 4 || parts[0] != 'TRUSTFLOW') return (result: DocumentCheck.notTrustFlow, order: null);
+  final order = orders.where((o) => o.id == parts[2]).firstOrNull;
+  if (order == null) return (result: DocumentCheck.unknownOrder, order: null);
+  final amount = double.tryParse(parts[3]);
+  final numberOk = parts[1] == documentNumber(DocType.receipt, order);
+  if (!numberOk || amount == null || (amount - order.total).abs() >= 0.005) {
+    return (result: DocumentCheck.altered, order: order);
+  }
+  if (!order.paid) return (result: DocumentCheck.notPaid, order: order);
+  return (result: DocumentCheck.genuine, order: order);
 }

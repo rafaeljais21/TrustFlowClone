@@ -205,9 +205,7 @@ class MemoryShopRepository implements ShopRepository {
       subtotal: double.parse(subtotal.toStringAsFixed(2)),
       delivery: delivery,
       note: note,
-      paid: paymentRef != null,
       paymentRef: paymentRef,
-      paidAt: paymentRef == null ? null : now,
       created: now,
     );
     _orders.set([order, ..._orders.value]);
@@ -230,7 +228,7 @@ class MemoryShopRepository implements ShopRepository {
       subtotal: subtotal,
       delivery: deliveryFee,
       paymentRef: paymentRef,
-      note: paymentRef == null ? 'Pay at shop on pickup' : 'Paid · shop will send artwork',
+      note: paymentRef == null ? 'Pay at shop on pickup' : 'Paid online · shop is confirming',
     );
   }
 

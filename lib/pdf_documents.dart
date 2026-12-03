@@ -31,7 +31,7 @@ String verificationPayload(DocType type, ShopOrder order) =>
 String _money(double v) => v.toStringAsFixed(2);
 
 Future<Uint8List> buildDocumentPdf(DocType type, ShopOrder order) {
-  const brand = PdfColor.fromInt(0xFF1F5AA6);
+  const brand = PdfColor.fromInt(0xFF0E5A4A);
   final number = documentNumber(type, order);
   final doc = pw.Document(title: '${type.title} $number', author: kShop.name);
 

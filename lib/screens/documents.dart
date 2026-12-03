@@ -152,7 +152,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
                                     ),
                                     Text(
                                       _type == DocType.receipt
-                                          ? 'Staff can scan this QR to check the receipt is genuine.'
+                                          ? 'Staff scan this QR and TrustFlow checks it against the live order, so a changed copy is caught.'
                                           : 'MyInvois-compatible data. TrustFlow does not claim LHDN certification.',
                                       style: t.textTheme.bodySmall,
                                     ),

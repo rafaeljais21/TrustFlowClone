@@ -4,7 +4,9 @@ import 'package:image_picker/image_picker.dart';
 
 import '../l10n.dart';
 import '../models.dart';
+import '../pdf_documents.dart';
 import '../receipt_reader.dart';
+import '../trust.dart';
 import '../services.dart';
 import '../state/shop_cubit.dart';
 import '../widgets.dart';
@@ -32,6 +34,7 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
   ReceiptFields? _fields;
   String? _label;
   QrCheckResult? _qr;
+  ({DocumentCheck result, ShopOrder? order})? _doc;
 
   /// The order the payment is for: the owner's pick, or a sensible default.
   String? _selectedOrder(List<ShopOrder> open) {
@@ -136,6 +139,46 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
     }
   }
 
+  /// A customer shows an e-receipt (on paper or a phone) as proof of payment.
+  Future<void> _scanReceiptQr() async {
+    final shop = context.read<ShopCubit>();
+    final orders = shop.state.orders;
+    final paid = orders.where((o) => o.paid).firstOrNull;
+    final payload = await scanQr(
+      context,
+      title: 'Scan e-receipt QR',
+      hint: 'Point at the QR on the customer\'s e-receipt',
+      testCodes: [
+        if (paid != null) ...[
+          TestCode('Genuine e-receipt for #${paid.id}', verificationPayload(DocType.receipt, paid)),
+          TestCode(
+            'Copy with the amount changed',
+            'TRUSTFLOW|${documentNumber(DocType.receipt, paid)}|${paid.id}|${(paid.total * 3).toStringAsFixed(2)}',
+          ),
+        ],
+        const TestCode('Receipt for an order that does not exist', 'TRUSTFLOW|RC-2026-9999|TF-9999|50.00'),
+      ],
+    );
+    if (payload == null || !mounted) return;
+    final check = checkDocumentQr(payload, shop.state.orders);
+    setState(() {
+      _doc = check;
+      _qr = null;
+    });
+    if (check.result == DocumentCheck.altered || check.result == DocumentCheck.unknownOrder) {
+      await runAction(
+        context,
+        () => shop.addIncident(
+          title: 'Fake e-receipt',
+          detail: 'Scanned e-receipt does not match our records: $payload',
+          orderId: check.order?.id,
+          kind: IncidentKind.receipt,
+        ),
+        done: 'Saved to incidents.',
+      );
+    }
+  }
+
   Future<void> _scanCounterQr() async {
     final payload = await scanQr(
       context,
@@ -151,6 +194,7 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
       _busy = true;
       _qr = null;
     });
+    _doc = null;
     final result = await aiService.checkQr(payload, kShop);
     if (!mounted) return;
     setState(() {
@@ -329,7 +373,7 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
                 ],
               ] else ...[
                 Text(
-                  'QR Guard compares the payment QR at your counter with your registered account.',
+                  'QR Guard checks the payment QR at your counter, and the e-receipts customers show you.',
                   style: t.textTheme.bodyMedium,
                 ),
                 const SizedBox(height: 12),
@@ -347,6 +391,12 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
                   label: const Text('Scan the counter QR'),
                 ),
                 const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _scanReceiptQr,
+                  icon: const Icon(Icons.receipt_long_outlined),
+                  label: const Text('Check a customer\'s e-receipt'),
+                ),
+                const SizedBox(height: 8),
                 if (_busy)
                   const _Analysing()
                 else if (_qr != null)
@@ -356,6 +406,26 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
                         : 'QR pays ${_qr!.scannedName} (${_qr!.scannedPayee}). Replace the sticker now.',
                     tone: _qr!.ok ? Tone.success : Tone.danger,
                     icon: _qr!.ok ? Icons.check_circle : Icons.gpp_bad,
+                  )
+                else if (_doc != null)
+                  NoticeBar(
+                    text: switch (_doc!.result) {
+                      DocumentCheck.genuine =>
+                        'Genuine. #${_doc!.order!.id} is paid, ${rm(_doc!.order!.total)}, matching our records.',
+                      DocumentCheck.notPaid =>
+                        'Real order #${_doc!.order!.id}, but it is not paid yet. Do not hand over.',
+                      DocumentCheck.altered =>
+                        'Does not match our records for #${_doc!.order!.id}. The receipt was changed. Saved to incidents.',
+                      DocumentCheck.unknownOrder =>
+                        'No such order in TrustFlow. This receipt is fake. Saved to incidents.',
+                      DocumentCheck.notTrustFlow => 'This is not a TrustFlow e-receipt QR.',
+                    },
+                    tone: _doc!.result == DocumentCheck.genuine
+                        ? Tone.success
+                        : _doc!.result == DocumentCheck.notTrustFlow
+                        ? Tone.neutral
+                        : Tone.danger,
+                    icon: _doc!.result == DocumentCheck.genuine ? Icons.check_circle : Icons.gpp_bad,
                   ),
               ],
             ],

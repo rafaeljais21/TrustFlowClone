@@ -137,15 +137,18 @@ void main() {
       expect(find.widgetWithText(TextField, 'Thursday'), findsOneWidget);
     });
 
-    testWidgets('PayPal checkout places a paid order', (tester) async {
+    testWidgets('PayPal checkout places an order the shop must confirm', (tester) async {
       final shop = _shopWithCart();
       await pumpScreen(tester, const CheckoutScreen(), shop: shop);
       await tester.tap(find.text('Pay RM 340.00 with PayPal'));
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
-      expect(find.text('Payment received'), findsOneWidget);
+      expect(find.text('Payment sent'), findsOneWidget);
       expect(shop.state.cart, isEmpty);
-      expect(shop.state.orders.first.paid, isTrue);
+      // The phone's word is not proof: unpaid until the owner confirms.
+      expect(shop.state.orders.first.paid, isFalse);
+      expect(shop.state.orders.first.paymentRef, isNotNull);
+      expect(ownerNextStep(shop.state.orders.first)!.label, 'Confirm online payment');
       // The server prices the order from the product list, not from the cart.
       expect(shop.state.orders.first.total, 340);
     });
@@ -221,6 +224,42 @@ void main() {
 
     test('a malformed QR does not crash the parser', () {
       expect(parseMerchantQr('000201269999').payee, '');
+    });
+  });
+
+  group('e-receipt QR', () {
+    final paid = ShopOrder(
+      id: 'TF-0139',
+      title: 'Banner',
+      customer: 'A',
+      stage: OrderStage.ready,
+      subtotal: 120,
+      created: DateTime(2026, 11, 20),
+      paid: true,
+    );
+
+    test('a genuine receipt matches the live order', () {
+      expect(checkDocumentQr(verificationPayload(DocType.receipt, paid), [paid]).result, DocumentCheck.genuine);
+    });
+
+    test('a changed amount, a missing order or an unpaid order is caught', () {
+      expect(checkDocumentQr('TRUSTFLOW|RC-2026-0139|TF-0139|360.00', [paid]).result, DocumentCheck.altered);
+      expect(checkDocumentQr('TRUSTFLOW|RC-2026-9999|TF-9999|50.00', [paid]).result, DocumentCheck.unknownOrder);
+      final unpaid = paid.copyWith(paid: false);
+      expect(
+        checkDocumentQr(verificationPayload(DocType.receipt, unpaid), [
+          ShopOrder(
+            id: unpaid.id,
+            title: unpaid.title,
+            customer: unpaid.customer,
+            stage: unpaid.stage,
+            subtotal: unpaid.subtotal,
+            created: unpaid.created,
+          ),
+        ]).result,
+        DocumentCheck.notPaid,
+      );
+      expect(checkDocumentQr('hello', [paid]).result, DocumentCheck.notTrustFlow);
     });
   });
 

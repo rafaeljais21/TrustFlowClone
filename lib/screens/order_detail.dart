@@ -391,7 +391,18 @@ class _OwnerNext extends StatelessWidget {
     final shop = context.read<ShopCubit>();
     final Widget button;
     var tone = Tone.info;
-    if (!o.paid && (o.stage == OrderStage.ready || step.label == 'Payment flagged')) {
+    if (step.label == 'Confirm online payment') {
+      tone = Tone.warning;
+      button = ActionBuilder(
+        action: () => shop.markPaid(o.id),
+        done: '#${o.id} payment confirmed. The e-receipt is issued.',
+        builder: (context, onPressed) => FilledButton.icon(
+          onPressed: onPressed,
+          icon: const Icon(Icons.check_circle),
+          label: const Text('It is in my PayPal, confirm'),
+        ),
+      );
+    } else if (!o.paid && (o.stage == OrderStage.ready || step.label == 'Payment flagged')) {
       tone = step.label == 'Payment flagged' ? Tone.danger : Tone.warning;
       button = FilledButton.icon(
         onPressed: () =>

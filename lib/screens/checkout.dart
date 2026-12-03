@@ -66,10 +66,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         icon: Icon(Icons.check_circle, color: Theme.of(context).colorScheme.primary, size: 40),
-        title: Text(order.paid ? 'Payment received' : 'Order placed'),
+        title: Text(order.paymentRef != null ? 'Payment sent' : 'Order placed'),
         content: Text(
-          order.paid
-              ? 'Order #${order.id} is paid (${order.paymentRef}). Your e-receipt is ready.'
+          order.paymentRef != null
+              ? 'Order #${order.id} is placed and your payment (${order.paymentRef}) is on its way. '
+                    'The shop confirms it in its PayPal account, then issues your e-receipt.'
               : 'Order #${order.id} is placed. Pay at the shop when you collect it.',
         ),
         actions: [

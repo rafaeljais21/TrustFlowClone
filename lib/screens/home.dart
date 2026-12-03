@@ -429,7 +429,7 @@ class OwnerTodayScreen extends StatelessWidget {
     // Money first: flagged and unpaid-ready orders before production steps.
     int rank(NextStep s) => switch (s.label) {
       'Payment flagged' => 0,
-      'Check payment' => 1,
+      'Check payment' || 'Confirm online payment' => 1,
       'Scan pickup QR' => 2,
       _ => 3,
     };
@@ -487,14 +487,14 @@ class OwnerTodayScreen extends StatelessWidget {
                 _ActionCard(
                   icon: switch (step.label) {
                     'Payment flagged' => Icons.gpp_bad_outlined,
-                    'Check payment' => Icons.payments_outlined,
+                    'Check payment' || 'Confirm online payment' => Icons.payments_outlined,
                     'Scan pickup QR' => Icons.qr_code_scanner,
                     'Mark as ready' => Icons.inventory_2_outlined,
                     _ => Icons.brush_outlined,
                   },
                   tone: switch (step.label) {
                     'Payment flagged' => Tone.danger,
-                    'Check payment' => Tone.warning,
+                    'Check payment' || 'Confirm online payment' => Tone.warning,
                     'Scan pickup QR' => Tone.success,
                     _ => Tone.info,
                   },

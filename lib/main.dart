@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'config.dart';
 import 'data/local_store.dart';
 import 'data/repository.dart';
+import 'data/secure_session_storage.dart';
 import 'data/supabase_repository.dart';
 import 'screens/lock.dart';
 import 'screens/login.dart';
@@ -15,7 +16,11 @@ import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Supabase.initialize(url: supabaseUrl, publishableKey: supabasePublishableKey);
+  await Supabase.initialize(
+    url: supabaseUrl,
+    publishableKey: supabasePublishableKey,
+    authOptions: const FlutterAuthClientOptions(localStorage: SecureSessionStorage()),
+  );
   final client = Supabase.instance.client;
   final store = await PrefsLocalStore.open();
   runApp(TrustFlowApp(auth: SupabaseAuthRepository(client), shop: SupabaseShopRepository(client), store: store));
