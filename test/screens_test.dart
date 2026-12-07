@@ -41,6 +41,7 @@ Future<void> pumpScreen(
   double textScale = 1,
   ShopCubit? shop,
   bool dark = false,
+  bool highContrast = false,
   String email = 'harrish@example.com',
 }) async {
   tester.view.physicalSize = size * 3;
@@ -55,7 +56,7 @@ Future<void> pumpScreen(
         BlocProvider.value(value: shop ?? _demoShop()),
       ],
       child: MaterialApp(
-        theme: buildTheme(dark ? Brightness.dark : Brightness.light),
+        theme: buildTheme(dark ? Brightness.dark : Brightness.light, highContrast: highContrast),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
           child: child!,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../l10n.dart';
@@ -31,6 +32,8 @@ class _VerifyShopScreenState extends State<VerifyShopScreen> {
       _checking = false;
       _result = result;
     });
+    // A stronger buzz for a bad QR, for users who cannot see the result.
+    result.ok ? HapticFeedback.lightImpact() : HapticFeedback.vibrate();
   }
 
   Future<void> _scan() async {
@@ -85,11 +88,14 @@ class _VerifyShopScreenState extends State<VerifyShopScreen> {
               Semantics(
                 button: true,
                 label: 'Scan the shop payment QR',
-                child: GestureDetector(
+                excludeSemantics: true,
+                onTap: _checking ? null : _scan,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(20),
                   onTap: _checking ? null : _scan,
                   child: AspectRatio(
                     aspectRatio: 1.1,
-                    child: Container(
+                    child: Ink(
                       decoration: BoxDecoration(
                         color: const Color(0xFF1C1E24),
                         borderRadius: BorderRadius.circular(20),
@@ -126,63 +132,67 @@ class _VerifyShopScreenState extends State<VerifyShopScreen> {
                   icon: Icons.info_outline,
                 ),
               if (r != null)
-                Card(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    side: BorderSide(
-                      color: r.ok ? Theme.of(context).colorScheme.primary : t.colorScheme.error,
-                      width: 1.5,
+                Semantics(
+                  container: true,
+                  liveRegion: true,
+                  child: Card(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: BorderSide(
+                        color: r.ok ? Theme.of(context).colorScheme.primary : t.colorScheme.error,
+                        width: 1.5,
+                      ),
                     ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              r.ok ? Icons.verified_user : Icons.gpp_bad,
-                              color: r.ok ? Theme.of(context).colorScheme.primary : t.colorScheme.error,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                r.ok ? 'Registered merchant' : 'Do not pay: QR does not match',
-                                style: t.textTheme.titleMedium?.copyWith(
-                                  color: r.ok ? Theme.of(context).colorScheme.primary : t.colorScheme.error,
-                                  fontWeight: FontWeight.w700,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                r.ok ? Icons.verified_user : Icons.gpp_bad,
+                                color: r.ok ? Theme.of(context).colorScheme.primary : t.colorScheme.error,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  r.ok ? 'Registered merchant' : 'Do not pay: QR does not match',
+                                  style: t.textTheme.titleMedium?.copyWith(
+                                    color: r.ok ? Theme.of(context).colorScheme.primary : t.colorScheme.error,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(r.scannedName, style: t.textTheme.titleMedium),
-                        Text(
-                          r.ok
-                              ? '${kShop.area} · Verified by shop owner'
-                              : 'Payee ${r.scannedPayee} · expected ${kShop.name}',
-                          style: t.textTheme.bodySmall,
-                        ),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            StatusChip(
-                              label: r.nameMatches ? 'Name matches' : 'Name differs',
-                              tone: r.nameMatches ? Tone.success : Tone.danger,
-                              icon: r.nameMatches ? Icons.check_circle : Icons.cancel,
-                            ),
-                            StatusChip(
-                              label: r.payeeMatches ? 'Payee matches' : 'Payee differs',
-                              tone: r.payeeMatches ? Tone.success : Tone.danger,
-                              icon: r.payeeMatches ? Icons.check_circle : Icons.cancel,
-                            ),
-                          ],
-                        ),
-                      ],
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(r.scannedName, style: t.textTheme.titleMedium),
+                          Text(
+                            r.ok
+                                ? '${kShop.area} · Verified by shop owner'
+                                : 'Payee ${r.scannedPayee} · expected ${kShop.name}',
+                            style: t.textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              StatusChip(
+                                label: r.nameMatches ? 'Name matches' : 'Name differs',
+                                tone: r.nameMatches ? Tone.success : Tone.danger,
+                                icon: r.nameMatches ? Icons.check_circle : Icons.cancel,
+                              ),
+                              StatusChip(
+                                label: r.payeeMatches ? 'Payee matches' : 'Payee differs',
+                                tone: r.payeeMatches ? Tone.success : Tone.danger,
+                                icon: r.payeeMatches ? Icons.check_circle : Icons.cancel,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

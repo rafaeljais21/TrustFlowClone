@@ -316,7 +316,7 @@ class _AiCheckScreenState extends State<AiCheckScreen> {
                   ),
                   const SizedBox(height: 8),
                   AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 250),
+                    duration: motionDuration(context, 250),
                     child: _busy
                         ? const _Analysing()
                         : _receipt != null

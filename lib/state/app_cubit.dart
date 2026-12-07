@@ -13,6 +13,7 @@ class AppState {
     this.profile,
     this.darkMode = false,
     this.largeText = false,
+    this.highContrast = false,
     this.malay = false,
     this.biometricLock = false,
   });
@@ -21,6 +22,9 @@ class AppState {
   final UserProfile? profile;
   final bool darkMode;
   final bool largeText;
+
+  /// Stronger text and border colours, for low vision or bright sunlight.
+  final bool highContrast;
   final bool malay;
 
   /// Ask for a fingerprint (or the phone's PIN) when the app opens.
@@ -38,18 +42,21 @@ class AppState {
     profile: profile,
     darkMode: darkMode,
     largeText: largeText,
+    highContrast: highContrast,
     malay: malay,
     biometricLock: biometricLock,
   );
 
-  AppState copyWith({bool? darkMode, bool? largeText, bool? malay, bool? biometricLock}) => AppState(
-    status: status,
-    profile: profile,
-    darkMode: darkMode ?? this.darkMode,
-    largeText: largeText ?? this.largeText,
-    malay: malay ?? this.malay,
-    biometricLock: biometricLock ?? this.biometricLock,
-  );
+  AppState copyWith({bool? darkMode, bool? largeText, bool? highContrast, bool? malay, bool? biometricLock}) =>
+      AppState(
+        status: status,
+        profile: profile,
+        darkMode: darkMode ?? this.darkMode,
+        largeText: largeText ?? this.largeText,
+        highContrast: highContrast ?? this.highContrast,
+        malay: malay ?? this.malay,
+        biometricLock: biometricLock ?? this.biometricLock,
+      );
 }
 
 class AppCubit extends Cubit<AppState> {
@@ -59,6 +66,7 @@ class AppCubit extends Cubit<AppState> {
       state.copyWith(
         darkMode: _store.getBool(Prefs.darkMode),
         largeText: _store.getBool(Prefs.largeText),
+        highContrast: _store.getBool(Prefs.highContrast),
         malay: _store.getBool(Prefs.malay),
         biometricLock: _store.getBool(Prefs.biometricLock),
       ),
@@ -114,6 +122,11 @@ class AppCubit extends Cubit<AppState> {
   void setLargeText(bool value) {
     emit(state.copyWith(largeText: value));
     _store.setBool(Prefs.largeText, value);
+  }
+
+  void setHighContrast(bool value) {
+    emit(state.copyWith(highContrast: value));
+    _store.setBool(Prefs.highContrast, value);
   }
 
   void setMalay(bool value) {

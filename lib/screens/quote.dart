@@ -169,7 +169,7 @@ class _QuoteScreenState extends State<QuoteScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              Text(context.tr('Catalog', 'Katalog'), style: t.textTheme.titleMedium),
+              Semantics(header: true, child: Text(context.tr('Catalog', 'Katalog'), style: t.textTheme.titleMedium)),
               const SizedBox(height: 8),
               SizedBox(
                 // Grows with the text size setting so the cards never clip.

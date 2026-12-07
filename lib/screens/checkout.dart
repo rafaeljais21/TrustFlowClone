@@ -205,7 +205,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    Text(context.tr('Payment method', 'Kaedah bayaran'), style: t.textTheme.titleMedium),
+                    Semantics(
+                      header: true,
+                      child: Text(context.tr('Payment method', 'Kaedah bayaran'), style: t.textTheme.titleMedium),
+                    ),
                     const SizedBox(height: 8),
                     RadioGroup<String>(
                       groupValue: _method,

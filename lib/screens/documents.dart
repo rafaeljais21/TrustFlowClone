@@ -91,7 +91,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
               ),
               const SizedBox(height: 16),
               AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
+                duration: motionDuration(context, 200),
                 child: Card(
                   key: ValueKey(_type),
                   child: Padding(

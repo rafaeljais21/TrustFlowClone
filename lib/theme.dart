@@ -33,9 +33,9 @@ const kTabular = [FontFeature.tabularFigures()];
 
 const kRadius = 12.0;
 
-ThemeData buildTheme(Brightness brightness) {
+ThemeData buildTheme(Brightness brightness, {bool highContrast = false}) {
   final light = brightness == Brightness.light;
-  final scheme = ColorScheme(
+  final standard = ColorScheme(
     brightness: brightness,
     primary: light ? Palette.green : Palette.mint,
     onPrimary: light ? Colors.white : Palette.night,
@@ -67,6 +67,20 @@ ThemeData buildTheme(Brightness brightness) {
     shadow: Colors.black,
     scrim: Colors.black,
   );
+  // High contrast: pure background, no grey text, and borders you can see.
+  final strong = light ? Colors.black : Colors.white;
+  final scheme = !highContrast
+      ? standard
+      : standard.copyWith(
+          primary: light ? Palette.greenDeep : const Color(0xFFA8EBD7),
+          error: light ? const Color(0xFF7A1A10) : const Color(0xFFFFC2B8),
+          surface: light ? Colors.white : Colors.black,
+          surfaceContainerLowest: light ? Colors.white : Colors.black,
+          onSurface: strong,
+          onSurfaceVariant: strong,
+          outline: strong,
+          outlineVariant: strong,
+        );
 
   final base = ThemeData(brightness: brightness, fontFamily: 'Manrope', useMaterial3: true).textTheme;
   TextStyle? tight(TextStyle? s, FontWeight w, [double spacing = -0.3]) =>

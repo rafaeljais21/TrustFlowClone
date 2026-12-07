@@ -146,7 +146,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     const Spacer(),
                     SegmentedButton<bool>(
                       style: SegmentedButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
+                        minimumSize: const Size(48, 48),
                         selectedBackgroundColor: t.colorScheme.onSurface,
                         selectedForegroundColor: t.colorScheme.surface,
                         side: BorderSide(color: t.colorScheme.outlineVariant),
@@ -170,156 +170,162 @@ class _LoginScreenState extends State<LoginScreen> {
                   padding: const EdgeInsets.fromLTRB(20, 36, 20, 24),
                   child: Form(
                     key: _form,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          context.tr(
-                            'Print jobs you can trust, from quote to pickup.',
-                            'Kerja cetak yang boleh dipercayai, dari sebut harga hingga ambil.',
-                          ),
-                          style: t.textTheme.headlineMedium?.copyWith(height: 1.15),
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          context.tr(
-                            'Every payment checked, every hand-over signed off.',
-                            'Setiap bayaran disemak, setiap serahan disahkan.',
-                          ),
-                          style: t.textTheme.bodyLarge?.copyWith(color: t.colorScheme.onSurfaceVariant),
-                        ),
-                        const SizedBox(height: 32),
-                        Text(
-                          _creating
-                              ? context.tr('Create account', 'Daftar akaun')
-                              : context.tr('Welcome back', 'Selamat kembali'),
-                          style: t.textTheme.headlineSmall,
-                        ),
-                        Text(
-                          _creating
-                              ? context.tr('Choose your role, then sign up', 'Pilih peranan, kemudian daftar')
-                              : context.tr('Choose your mode, then sign in', 'Pilih mod anda, kemudian log masuk'),
-                          style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant),
-                        ),
-                        const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            for (final (role, icon, label) in [
-                              (Role.customer, Icons.person, context.tr('Customer', 'Pelanggan')),
-                              (Role.owner, Icons.storefront, context.tr('Shop owner', 'Pemilik kedai')),
-                              (Role.vendor, Icons.description, context.tr('Vendor', 'Pembekal')),
-                            ])
-                              Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                                  child: _RoleTile(
-                                    icon: icon,
-                                    label: label,
-                                    selected: _role == role,
-                                    onTap: () => _pickRole(role),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        if (_creating) ...[
-                          TextFormField(
-                            controller: _name,
-                            textCapitalization: TextCapitalization.words,
-                            autofillHints: const [AutofillHints.name],
-                            decoration: InputDecoration(
-                              labelText: _role == Role.vendor
-                                  ? context.tr('Company name', 'Nama syarikat')
-                                  : context.tr('Full name', 'Nama penuh'),
-                              prefixIcon: const Icon(Icons.badge),
+                    child: AutofillGroup(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            context.tr(
+                              'Print jobs you can trust, from quote to pickup.',
+                              'Kerja cetak yang boleh dipercayai, dari sebut harga hingga ambil.',
                             ),
-                            validator: (v) => (v == null || v.trim().isEmpty) ? nameError : null,
+                            style: t.textTheme.headlineMedium?.copyWith(height: 1.15),
                           ),
-                          const SizedBox(height: 12),
-                        ],
-                        TextFormField(
-                          controller: _email,
-                          keyboardType: TextInputType.emailAddress,
-                          autofillHints: const [AutofillHints.email],
-                          decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.email)),
-                          validator: (v) =>
-                              (v == null || !RegExp(r'^\S+@\S+\.\S+$').hasMatch(v.trim())) ? emailError : null,
-                        ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: _password,
-                          obscureText: _obscure,
-                          autofillHints: const [AutofillHints.password],
-                          decoration: InputDecoration(
-                            labelText: context.tr('Password', 'Kata laluan'),
-                            prefixIcon: const Icon(Icons.lock),
-                            suffixIcon: IconButton(
-                              tooltip: _obscure ? 'Show password' : 'Hide password',
-                              icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off),
-                              onPressed: () => setState(() => _obscure = !_obscure),
+                          const SizedBox(height: 10),
+                          Text(
+                            context.tr(
+                              'Every payment checked, every hand-over signed off.',
+                              'Setiap bayaran disemak, setiap serahan disahkan.',
                             ),
+                            style: t.textTheme.bodyLarge?.copyWith(color: t.colorScheme.onSurfaceVariant),
                           ),
-                          validator: (v) => (v == null || v.length < 8) ? passwordError : null,
-                          onFieldSubmitted: (_) => _submit(),
-                        ),
-                        if (_creating)
-                          const SizedBox(height: 16)
-                        else
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: TextButton(
-                              onPressed: () => showSnack(
-                                context,
-                                'Ask the shop to reset your password. Self-service reset is coming soon.',
-                              ),
-                              child: Text(context.tr('Forgot password?', 'Lupa kata laluan?')),
-                            ),
-                          ),
-                        FilledButton.icon(
-                          onPressed: _busy ? null : _submit,
-                          icon: _busy
-                              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                              : const Icon(Icons.arrow_forward),
-                          label: Text(
+                          const SizedBox(height: 32),
+                          Text(
                             _creating
                                 ? context.tr('Create account', 'Daftar akaun')
-                                : context.tr('Sign in', 'Log masuk'),
+                                : context.tr('Welcome back', 'Selamat kembali'),
+                            style: t.textTheme.headlineSmall,
                           ),
-                        ),
-                        const SizedBox(height: 16),
-                        Wrap(
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              _creating
-                                  ? context.tr('Already have an account?', 'Sudah ada akaun?')
-                                  : context.tr('New to TrustFlow?', 'Baru di TrustFlow?'),
+                          Text(
+                            _creating
+                                ? context.tr('Choose your role, then sign up', 'Pilih peranan, kemudian daftar')
+                                : context.tr('Choose your mode, then sign in', 'Pilih mod anda, kemudian log masuk'),
+                            style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant),
+                          ),
+                          const SizedBox(height: 16),
+                          Row(
+                            children: [
+                              for (final (role, icon, label) in [
+                                (Role.customer, Icons.person, context.tr('Customer', 'Pelanggan')),
+                                (Role.owner, Icons.storefront, context.tr('Shop owner', 'Pemilik kedai')),
+                                (Role.vendor, Icons.description, context.tr('Vendor', 'Pembekal')),
+                              ])
+                                Expanded(
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                                    child: _RoleTile(
+                                      icon: icon,
+                                      label: label,
+                                      selected: _role == role,
+                                      onTap: () => _pickRole(role),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          if (_creating) ...[
+                            TextFormField(
+                              controller: _name,
+                              textCapitalization: TextCapitalization.words,
+                              autofillHints: const [AutofillHints.name],
+                              decoration: InputDecoration(
+                                labelText: _role == Role.vendor
+                                    ? context.tr('Company name', 'Nama syarikat')
+                                    : context.tr('Full name', 'Nama penuh'),
+                                prefixIcon: const Icon(Icons.badge),
+                              ),
+                              validator: (v) => (v == null || v.trim().isEmpty) ? nameError : null,
                             ),
-                            TextButton(
-                              onPressed: _busy
-                                  ? null
-                                  : () => setState(() {
-                                      _creating = !_creating;
-                                      if (_creating && _pilotEmails.containsValue(_email.text.trim())) _email.clear();
-                                    }),
-                              child: Text(
-                                _creating
-                                    ? context.tr('Sign in', 'Log masuk')
-                                    : context.tr('Create account', 'Daftar akaun'),
+                            const SizedBox(height: 12),
+                          ],
+                          TextFormField(
+                            controller: _email,
+                            keyboardType: TextInputType.emailAddress,
+                            autofillHints: const [AutofillHints.email],
+                            decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.email)),
+                            validator: (v) =>
+                                (v == null || !RegExp(r'^\S+@\S+\.\S+$').hasMatch(v.trim())) ? emailError : null,
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _password,
+                            obscureText: _obscure,
+                            autofillHints: const [AutofillHints.password],
+                            decoration: InputDecoration(
+                              labelText: context.tr('Password', 'Kata laluan'),
+                              prefixIcon: const Icon(Icons.lock),
+                              suffixIcon: IconButton(
+                                tooltip: _obscure ? 'Show password' : 'Hide password',
+                                icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off),
+                                onPressed: () => setState(() => _obscure = !_obscure),
                               ),
                             ),
-                          ],
-                        ),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.lock, size: 14, color: t.colorScheme.onSurfaceVariant),
-                            const SizedBox(width: 4),
-                            Flexible(child: Text('Secured with Supabase Auth', style: t.textTheme.bodySmall)),
-                          ],
-                        ),
-                      ],
+                            validator: (v) => (v == null || v.length < 8) ? passwordError : null,
+                            onFieldSubmitted: (_) => _submit(),
+                          ),
+                          if (_creating)
+                            const SizedBox(height: 16)
+                          else
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton(
+                                onPressed: () => showSnack(
+                                  context,
+                                  'Ask the shop to reset your password. Self-service reset is coming soon.',
+                                ),
+                                child: Text(context.tr('Forgot password?', 'Lupa kata laluan?')),
+                              ),
+                            ),
+                          FilledButton.icon(
+                            onPressed: _busy ? null : _submit,
+                            icon: _busy
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  )
+                                : const Icon(Icons.arrow_forward),
+                            label: Text(
+                              _creating
+                                  ? context.tr('Create account', 'Daftar akaun')
+                                  : context.tr('Sign in', 'Log masuk'),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                _creating
+                                    ? context.tr('Already have an account?', 'Sudah ada akaun?')
+                                    : context.tr('New to TrustFlow?', 'Baru di TrustFlow?'),
+                              ),
+                              TextButton(
+                                onPressed: _busy
+                                    ? null
+                                    : () => setState(() {
+                                        _creating = !_creating;
+                                        if (_creating && _pilotEmails.containsValue(_email.text.trim())) _email.clear();
+                                      }),
+                                child: Text(
+                                  _creating
+                                      ? context.tr('Sign in', 'Log masuk')
+                                      : context.tr('Create account', 'Daftar akaun'),
+                                ),
+                              ),
+                            ],
+                          ),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.lock, size: 14, color: t.colorScheme.onSurfaceVariant),
+                              const SizedBox(width: 4),
+                              Flexible(child: Text('Secured with Supabase Auth', style: t.textTheme.bodySmall)),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

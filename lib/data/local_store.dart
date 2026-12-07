@@ -18,6 +18,7 @@ abstract class LocalStore {
 abstract final class Prefs {
   static const darkMode = 'dark_mode';
   static const largeText = 'large_text';
+  static const highContrast = 'high_contrast';
   static const malay = 'malay';
   static const biometricLock = 'biometric_lock';
 }

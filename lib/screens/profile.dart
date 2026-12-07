@@ -133,6 +133,15 @@ class ProfileScreen extends StatelessWidget {
                     ),
                     const Divider(height: 1),
                     SwitchListTile(
+                      title: Text(context.tr('High contrast', 'Kontras tinggi')),
+                      subtitle: Text(
+                        context.tr('Darker text and clearer borders', 'Teks lebih jelas dan sempadan tegas'),
+                      ),
+                      value: app.highContrast,
+                      onChanged: cubit.setHighContrast,
+                    ),
+                    const Divider(height: 1),
+                    SwitchListTile(
                       title: Text(context.tr('Dark mode', 'Mod gelap')),
                       value: app.darkMode,
                       onChanged: cubit.setDarkMode,

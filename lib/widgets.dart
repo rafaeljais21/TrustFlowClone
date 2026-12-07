@@ -7,6 +7,10 @@ import 'models.dart';
 
 enum Tone { success, warning, danger, info, neutral }
 
+/// No movement when the phone's "Remove animations" setting is on.
+Duration motionDuration(BuildContext context, int milliseconds) =>
+    MediaQuery.disableAnimationsOf(context) ? Duration.zero : Duration(milliseconds: milliseconds);
+
 /// Background and text colours for status chips, from the theme so they
 /// work in light and dark mode. Every pair meets the 4.5:1 contrast target.
 /// Green means verified or paid, amber means waiting, red means stop; "info"
@@ -285,32 +289,35 @@ class PillTabs<T> extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(color: s.surfaceContainerHigh, borderRadius: BorderRadius.circular(28)),
-      child: Row(
-        children: [
-          for (final tab in tabs)
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: tab.value == selected,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => onChanged(tab.value),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    curve: Curves.easeOut,
-                    height: 40,
-                    alignment: Alignment.center,
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    decoration: BoxDecoration(
-                      color: tab.value == selected ? s.primary : Colors.transparent,
-                      borderRadius: BorderRadius.circular(24),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Row(
+          children: [
+            for (final tab in tabs)
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: tab.value == selected,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(24),
+                    onTap: () => onChanged(tab.value),
+                    child: AnimatedContainer(
+                      duration: motionDuration(context, 200),
+                      curve: Curves.easeOut,
+                      constraints: const BoxConstraints(minHeight: 48),
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      decoration: BoxDecoration(
+                        color: tab.value == selected ? s.primary : Colors.transparent,
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      child: _PillLabel(tab: tab, active: tab.value == selected),
                     ),
-                    child: _PillLabel(tab: tab, active: tab.value == selected),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

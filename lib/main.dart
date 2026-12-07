@@ -13,6 +13,7 @@ import 'screens/shell.dart';
 import 'state/app_cubit.dart';
 import 'state/shop_cubit.dart';
 import 'theme.dart';
+import 'widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -51,12 +52,16 @@ class TrustFlowApp extends StatelessWidget {
           app.loggedIn ? shopCubit.connect() : shopCubit.disconnect();
         },
         child: BlocBuilder<AppCubit, AppState>(
-          buildWhen: (a, b) => a.darkMode != b.darkMode || a.largeText != b.largeText,
+          buildWhen: (a, b) =>
+              a.darkMode != b.darkMode || a.largeText != b.largeText || a.highContrast != b.highContrast,
           builder: (context, app) => MaterialApp(
             title: 'TrustFlow',
             debugShowCheckedModeBanner: false,
-            theme: buildTheme(Brightness.light),
-            darkTheme: buildTheme(Brightness.dark),
+            theme: buildTheme(Brightness.light, highContrast: app.highContrast),
+            darkTheme: buildTheme(Brightness.dark, highContrast: app.highContrast),
+            // Used when the phone itself asks for high contrast.
+            highContrastTheme: buildTheme(Brightness.light, highContrast: true),
+            highContrastDarkTheme: buildTheme(Brightness.dark, highContrast: true),
             themeMode: app.darkMode ? ThemeMode.dark : ThemeMode.light,
             // "Large" text setting scales on top of the phone's own text size.
             builder: (context, child) {
@@ -101,7 +106,7 @@ class _RootGateState extends State<RootGate> {
       builder: (context, app) {
         if (!_minimumSplashDone || app.status == AuthStatus.unknown) return const SplashScreen();
         return AnimatedSwitcher(
-          duration: const Duration(milliseconds: 300),
+          duration: motionDuration(context, 300),
           child: app.loggedIn
               ? AppLockGate(
                   key: ValueKey(app.profile!.id),

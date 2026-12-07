@@ -96,13 +96,15 @@ Working:
 - Orders, products, incidents and vendor data stored in Supabase with live updates
 - Rules-based receipt check, QR Guard and AI order intake
 - PDF export and sharing with scannable verification QR codes
-- English/BM, large text, dark mode, portrait and landscape
+- English/BM, large text, high contrast, dark mode, portrait and landscape
+- Camera QR scanning, reading receipt photos on the phone, fingerprint lock
+- Accessibility: screen reader labels and announcements, 48dp touch targets,
+  reduced motion, checked by `test/accessibility_test.dart`
 
 Not connected yet:
 - PayPal sandbox (payments are simulated; the PayPal Edge Function will call `place_order` after capture)
 - Language-model explanation for the receipt check (Edge Function)
-- Camera scanning (labelled test receipts and QR codes are used for now)
-- Hive offline cache, map API, biometric lock
+- Hive offline cache, map API
 
 ## Tests
 
