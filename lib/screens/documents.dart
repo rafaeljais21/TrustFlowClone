@@ -1,9 +1,13 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:printing/printing.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../l10n.dart';
 import '../models.dart';
+import '../myinvois.dart';
 import '../pdf_documents.dart';
 import '../state/shop_cubit.dart';
 import '../widgets.dart';
@@ -40,6 +44,23 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     }
   }
 
+  Future<void> _exportData(ShopOrder order) async {
+    setState(() => _busy = true);
+    try {
+      final name = '${documentNumber(DocType.invoice, order)}-myinvois.json';
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile.fromData(utf8.encode(myInvoisJson(order)), mimeType: 'application/json')],
+          fileNameOverrides: [name],
+        ),
+      );
+    } catch (_) {
+      if (mounted) showSnack(context, 'Could not export the data. Please try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
@@ -56,7 +77,8 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
 
     final chip = switch (_type) {
       DocType.quotation => const StatusChip(label: 'Valid 14 days', tone: Tone.info),
-      DocType.invoice => const StatusChip(label: 'Sandbox valid', tone: Tone.success, icon: Icons.check_circle),
+      // Nothing sends it to LHDN, so it must not look validated.
+      DocType.invoice => const StatusChip(label: 'Not sent to LHDN', tone: Tone.info),
       DocType.receipt =>
         order.paid
             ? const StatusChip(label: 'Paid', tone: Tone.success, icon: Icons.check_circle)
@@ -187,6 +209,20 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
                   ),
                 ],
               ),
+              if (_type == DocType.invoice) ...[
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : () => _exportData(order),
+                  icon: const Icon(Icons.data_object),
+                  label: const Text('Export MyInvois data (JSON)'),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'General-public (consolidated) format, so your name is not in the file. '
+                  'Not submitted to LHDN. The shop tax numbers are samples.',
+                  style: t.textTheme.bodySmall,
+                ),
+              ],
               const SizedBox(height: 12),
               const Align(
                 alignment: Alignment.centerLeft,

@@ -1,6 +1,13 @@
-import 'package:flutter/material.dart';
+import 'dart:io' show Platform;
 
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../data/repository.dart';
 import '../l10n.dart';
+import '../location.dart';
 import '../widgets.dart';
 
 class FulfilmentChoice {
@@ -12,10 +19,10 @@ class FulfilmentChoice {
   final String address;
 }
 
-/// Screen 6: delivery and pickup map.
-///
-/// The street map is drawn locally for now. It is replaced by an
-/// OpenStreetMap view with geocoding once the API key is set up.
+/// Widget tests have no network, so map tiles are left out there.
+final bool _loadTiles = !Platform.environment.containsKey('FLUTTER_TEST');
+
+/// Screen 6: delivery and pickup map (OpenStreetMap).
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key, required this.initial});
 
@@ -28,28 +35,95 @@ class MapScreen extends StatefulWidget {
 class _MapScreenState extends State<MapScreen> {
   late bool _delivery = widget.initial.delivery;
   late final _address = TextEditingController(text: widget.initial.delivery ? widget.initial.address : '');
-  bool _locationAllowed = false;
+  final _map = MapController();
+  LatLng? _me;
+  LatLng? _pin;
+  bool _busy = false;
 
   @override
   void dispose() {
     _address.dispose();
+    _map.dispose();
     super.dispose();
   }
 
-  Future<void> _askLocation() async {
+  /// Runs a lookup with a progress bar, showing why it failed if it does.
+  Future<void> _lookUp(Future<void> Function() action) async {
+    setState(() => _busy = true);
+    try {
+      await action();
+    } on AppException catch (e) {
+      if (mounted) showSnack(context, e.message);
+    } catch (_) {
+      if (mounted) showSnack(context, 'Could not reach the map service. Check your connection.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Says why first, then lets the phone ask for permission.
+  Future<void> _useMyLocation() async {
     final allow = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         icon: const Icon(Icons.location_on),
-        title: const Text('Allow TrustFlow to use your location?'),
-        content: const Text('Used only to show the distance to the shop and to pin your delivery address.'),
+        title: const Text('Use your location?'),
+        content: const Text(
+          'Used to show the distance to the shop and to fill in your delivery address. '
+          'The position is sent to OpenStreetMap to find the address.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text("Don't allow")),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Allow')),
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Not now')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Continue')),
         ],
       ),
     );
-    if (allow ?? false) setState(() => _locationAllowed = true);
+    if (!(allow ?? false) || !mounted) return;
+    await _lookUp(() async {
+      final me = await locationService.current();
+      if (!mounted) return;
+      setState(() => _me = me);
+      _map.move(me, 15);
+      if (!_delivery) return;
+      final address = await locationService.addressAt(me);
+      if (!mounted || address == null) return;
+      setState(() {
+        _pin = me;
+        _address.text = address;
+      });
+    });
+  }
+
+  Future<void> _search(String query) async {
+    if (query.trim().isEmpty) return;
+    await _lookUp(() async {
+      final place = await locationService.search(query.trim());
+      if (!mounted) return;
+      if (place == null) {
+        showSnack(context, 'No place found. Try the street and town.');
+        return;
+      }
+      setState(() {
+        _delivery = true;
+        _pin = place.point;
+        _address.text = place.address;
+      });
+      _map.move(place.point, 16);
+    });
+  }
+
+  Future<void> _directions() async {
+    final url = Uri.https('www.google.com', '/maps/dir/', {
+      'api': '1',
+      'destination': '${kShopPoint.latitude},${kShopPoint.longitude}',
+    });
+    var opened = false;
+    try {
+      opened = await launchUrl(url, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      // Some phones throw instead of returning false.
+    }
+    if (!opened && mounted) showSnack(context, 'No app could open directions.');
   }
 
   void _confirm() {
@@ -62,9 +136,15 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
+  String? get _distance {
+    final from = _delivery ? _pin : _me;
+    return from == null ? null : '${kmBetween(from, kShopPoint).toStringAsFixed(1)} km from the shop';
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final distance = _distance;
     final panel = Card(
       margin: const EdgeInsets.all(12),
       elevation: 3,
@@ -86,10 +166,21 @@ class _MapScreenState extends State<MapScreen> {
             if (_delivery)
               TextField(
                 controller: _address,
-                decoration: const InputDecoration(
+                minLines: 1,
+                maxLines: 3,
+                keyboardType: TextInputType.streetAddress,
+                textInputAction: TextInputAction.search,
+                onSubmitted: _search,
+                decoration: InputDecoration(
                   labelText: 'Delivery address',
-                  prefixIcon: Icon(Icons.home),
+                  prefixIcon: const Icon(Icons.home),
+                  suffixIcon: IconButton(
+                    tooltip: 'Find on map',
+                    icon: const Icon(Icons.search),
+                    onPressed: _busy ? null : () => _search(_address.text),
+                  ),
                   helperText: 'Delivery fee RM 15.00 within Batu Pahat',
+                  helperMaxLines: 2,
                 ),
               )
             else
@@ -100,7 +191,7 @@ class _MapScreenState extends State<MapScreen> {
                   child: Icon(Icons.location_on, color: t.colorScheme.onPrimaryContainer),
                 ),
                 title: const Text('Kedai Cetak Maju', style: TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: Text('Jalan Perdana 3, Parit Raja${_locationAllowed ? ' · 1.2 km' : ''}'),
+                subtitle: const Text('Jalan Perdana 3, Parit Raja'),
               ),
             const SizedBox(height: 8),
             Wrap(
@@ -108,14 +199,12 @@ class _MapScreenState extends State<MapScreen> {
               runSpacing: 8,
               children: [
                 const StatusChip(label: 'Open until 6:00 pm', tone: Tone.success, icon: Icons.schedule),
-                if (_locationAllowed)
-                  const StatusChip(label: 'Location allowed', tone: Tone.neutral, icon: Icons.my_location)
-                else
-                  ActionChip(
-                    avatar: const Icon(Icons.my_location, size: 18),
-                    label: const Text('Use my location'),
-                    onPressed: _askLocation,
-                  ),
+                if (distance != null) StatusChip(label: distance, tone: Tone.neutral, icon: Icons.straighten),
+                ActionChip(
+                  avatar: const Icon(Icons.my_location, size: 18),
+                  label: const Text('Use my location'),
+                  onPressed: _busy ? null : _useMyLocation,
+                ),
               ],
             ),
             const SizedBox(height: 12),
@@ -123,7 +212,7 @@ class _MapScreenState extends State<MapScreen> {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () => showSnack(context, 'Directions open once the maps API key is added.'),
+                    onPressed: _directions,
                     icon: const Icon(Icons.navigation),
                     label: const Text('Directions'),
                   ),
@@ -143,13 +232,54 @@ class _MapScreenState extends State<MapScreen> {
       ),
     );
 
+    Marker marker(LatLng point, IconData icon, Color color, String label) => Marker(
+      point: point,
+      width: 44,
+      height: 44,
+      child: Semantics(
+        label: label,
+        child: CircleAvatar(
+          backgroundColor: color,
+          child: Icon(icon, color: t.colorScheme.onPrimary),
+        ),
+      ),
+    );
+
     final map = Stack(
       fit: StackFit.expand,
       children: [
         Semantics(
           label: 'Map showing Kedai Cetak Maju in Parit Raja',
-          child: CustomPaint(
-            painter: _MapPainter(showUser: _locationAllowed, pin: Theme.of(context).colorScheme.primary),
+          child: FlutterMap(
+            mapController: _map,
+            options: const MapOptions(initialCenter: kShopPoint, initialZoom: 15),
+            children: [
+              if (_loadTiles)
+                TileLayer(
+                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'com.trustflow.trustflow',
+                ),
+              MarkerLayer(
+                markers: [
+                  marker(kShopPoint, Icons.storefront, t.colorScheme.primary, 'The shop'),
+                  if (_delivery && _pin != null)
+                    marker(_pin!, Icons.home, t.colorScheme.tertiary, 'Delivery address'),
+                  if (_me != null) marker(_me!, Icons.person, t.colorScheme.tertiary, 'You are here'),
+                ],
+              ),
+              // Required by OpenStreetMap's licence. Plain text, so it wraps on
+              // narrow screens and with large text.
+              Align(
+                alignment: Alignment.bottomRight,
+                child: ColoredBox(
+                  color: t.colorScheme.surface,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    child: Text('© OpenStreetMap contributors', style: t.textTheme.bodySmall),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
         Positioned(
@@ -158,13 +288,18 @@ class _MapScreenState extends State<MapScreen> {
           right: 12,
           child: SearchBar(
             leading: const BackButton(),
-            hintText: 'Search address or shop',
-            onSubmitted: (v) => setState(() {
-              _delivery = true;
-              _address.text = v;
-            }),
+            hintText: 'Search address',
+            textInputAction: TextInputAction.search,
+            onSubmitted: _search,
           ),
         ),
+        if (_busy)
+          const Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: LinearProgressIndicator(semanticsLabel: 'Looking up the location'),
+          ),
       ],
     );
 
@@ -180,10 +315,15 @@ class _MapScreenState extends State<MapScreen> {
                 ],
               );
             }
+            // On a small phone with large text the panel scrolls, so the map
+            // keeps at least part of the screen.
             return Column(
               children: [
                 Expanded(child: map),
-                panel,
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: c.maxHeight * 0.65),
+                  child: SingleChildScrollView(child: panel),
+                ),
               ],
             );
           },
@@ -191,63 +331,4 @@ class _MapScreenState extends State<MapScreen> {
       ),
     );
   }
-}
-
-class _MapPainter extends CustomPainter {
-  _MapPainter({required this.showUser, required this.pin});
-
-  final Color pin;
-
-  final bool showUser;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height;
-    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFFE6EFE0));
-    // Blocks
-    final block = Paint()..color = const Color(0xFFF1E9DC);
-    for (final r in [
-      Rect.fromLTWH(w * 0.05, h * 0.08, w * 0.25, h * 0.22),
-      Rect.fromLTWH(w * 0.7, h * 0.08, w * 0.25, h * 0.22),
-      Rect.fromLTWH(w * 0.05, h * 0.42, w * 0.25, h * 0.25),
-    ]) {
-      canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(6)), block);
-    }
-    // Park
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.4, h * 0.42, w * 0.25, h * 0.25), const Radius.circular(6)),
-      Paint()..color = const Color(0xFFC5DFB8),
-    );
-    // River
-    canvas.drawRect(Rect.fromLTWH(0, h * 0.8, w, h * 0.2), Paint()..color = const Color(0xFFB9D6EE));
-    // Roads
-    final road = Paint()
-      ..color = Colors.white
-      ..strokeWidth = 14;
-    canvas.drawLine(Offset(0, h * 0.36), Offset(w, h * 0.36), road);
-    canvas.drawLine(Offset(0, h * 0.73), Offset(w, h * 0.73), road);
-    canvas.drawLine(Offset(w * 0.35, 0), Offset(w * 0.35, h * 0.8), road);
-    canvas.drawLine(Offset(w * 0.67, 0), Offset(w * 0.67, h * 0.8), road);
-    // Shop pin
-    final shop = Offset(w * 0.5, h * 0.24);
-    canvas.drawCircle(shop, 20, Paint()..color = pin);
-    final icon = TextPainter(
-      text: TextSpan(
-        text: String.fromCharCode(Icons.storefront.codePoint),
-        style: TextStyle(fontFamily: Icons.storefront.fontFamily, fontSize: 22, color: Colors.white),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    icon.paint(canvas, shop - Offset(icon.width / 2, icon.height / 2));
-    // User
-    if (showUser) {
-      final me = Offset(w * 0.18, h * 0.73);
-      canvas.drawCircle(me, 14, Paint()..color = pin.withValues(alpha: 0.2));
-      canvas.drawCircle(me, 7, Paint()..color = Colors.white);
-      canvas.drawCircle(me, 5, Paint()..color = pin);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_MapPainter old) => old.showUser != showUser || old.pin != pin;
 }

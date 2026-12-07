@@ -179,6 +179,8 @@ class ProfileScreen extends StatelessWidget {
                               '• Orders and documents are stored in Supabase (Singapore region).\n'
                               '• Each account can only see its own orders.\n'
                               '• API keys stay on the server, never in the app.\n'
+                              '• Your location is used only when you ask. Addresses and positions you look up '
+                              'are sent to OpenStreetMap.\n'
                               '• You can ask the shop to delete your data at any time.',
                             ),
                           ),

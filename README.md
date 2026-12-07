@@ -100,11 +100,17 @@ Working:
 - Camera QR scanning, reading receipt photos on the phone, fingerprint lock
 - Accessibility: screen reader labels and announcements, 48dp touch targets,
   reduced motion, checked by `test/accessibility_test.dart`
+- OpenStreetMap view, address search (Nominatim), location permission and
+  distance to the shop (`lib/location.dart`; the shop pin is approximate)
+- MyInvois-layout JSON export of the e-invoice, general-public (consolidated)
+  format. Not submitted to or validated by LHDN; the shop's tax numbers in
+  `lib/myinvois.dart` are placeholders
 
 Not connected yet:
 - PayPal sandbox (payments are simulated; the PayPal Edge Function will call `place_order` after capture)
 - Language-model explanation for the receipt check (Edge Function)
-- Hive offline cache, map API
+- Hive offline cache
+- Saving the delivery address with the order
 
 ## Tests
 

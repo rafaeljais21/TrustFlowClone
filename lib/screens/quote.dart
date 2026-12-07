@@ -84,7 +84,9 @@ class _QuoteScreenState extends State<QuoteScreen> {
             onPressed: _openCheckout,
             icon: Badge(
               isLabelVisible: cartCount > 0,
-              label: Text('$cartCount'),
+              // The tooltip already says the count; a screen reader would
+              // otherwise read only the number.
+              label: ExcludeSemantics(child: Text('$cartCount')),
               child: const Icon(Icons.shopping_cart),
             ),
           ),
