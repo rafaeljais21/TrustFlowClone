@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../data/repository.dart';
 import '../l10n.dart';
 import '../models.dart';
+import '../paypal_flow.dart';
 import '../services.dart';
 import '../state/app_cubit.dart';
 import '../widgets.dart';
@@ -31,8 +33,8 @@ class ProfileScreen extends StatelessWidget {
       builder: (c) => AlertDialog(
         title: const Text('Upgrade to Shop Pro'),
         content: const Text(
-          'RM 19 / month through PayPal sandbox. No real money is charged.\n\n'
-          '• No ad banner\n• Unlimited AI receipt checks',
+          'RM 19 / month recurring subscription through PayPal Sandbox. No real money is charged.\n\n'
+          '• No ad banner\n• Unlimited AI receipt checks\n• Cancel any time from Profile',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Not now')),
@@ -41,14 +43,116 @@ class ProfileScreen extends StatelessWidget {
       ),
     );
     if (!(ok ?? false) || !context.mounted) return;
-    showSnack(context, 'Connecting to PayPal sandbox…');
-    final result = await paymentService.pay(amount: 19, description: 'Shop Pro monthly');
-    if (!context.mounted) return;
-    if (result.success) {
-      await runAction(context, () => app.setProPlan(true), done: 'You are on Shop Pro (${result.reference}).');
-    } else {
-      showSnack(context, 'Subscription did not go through. Nothing was charged.');
+    showSnack(context, 'Creating PayPal Sandbox subscription…');
+
+    final SubscriptionSession session;
+    try {
+      session = await paymentService.startSubscription();
+    } on AppException catch (e) {
+      if (context.mounted) showSnack(context, e.message);
+      return;
+    } catch (_) {
+      if (context.mounted) showSnack(context, 'Could not start PayPal subscription. Please try again.');
+      return;
     }
+    if (!context.mounted) return;
+
+    // Record the pending subscription ID on the UI until PayPal confirms ACTIVE.
+    app.applySubscription(proPlan: false, subscriptionId: session.subscriptionId, status: 'pending');
+
+    SubscriptionResult? result;
+    if (session.requiresApproval) {
+      final malay = app.state.malay;
+      result = await runPayPalApproval<SubscriptionResult>(
+        context,
+        approveUrl: session.approveUrl!,
+        title: malay ? 'Langgan di PayPal Sandbox' : 'Subscribe in PayPal Sandbox',
+        summary: 'Shop Pro · RM 19.00 / month',
+        referenceLabel: 'Subscription ID',
+        referenceId: session.subscriptionId,
+        confirmLabel: malay ? 'Saya sudah langgan — Aktifkan Shop Pro' : "I've subscribed — Activate Shop Pro",
+        onVerify: () async {
+          final res = await paymentService.confirmSubscription(session.subscriptionId);
+          if (res.pendingApproval) return PayPalVerifyOutcome.pending(res.message);
+          if (!res.proPlan) {
+            throw AppException(res.message ?? 'PayPal subscription is not active (status: ${res.status}).');
+          }
+          return PayPalVerifyOutcome.completed(res);
+        },
+      );
+      if (!context.mounted) return;
+      if (result == null) {
+        showSnack(context, 'Subscription not completed yet. You can check its status below any time.');
+        return;
+      }
+    } else {
+      try {
+        result = await paymentService.confirmSubscription(session.subscriptionId);
+      } on AppException catch (e) {
+        if (context.mounted) showSnack(context, e.message);
+        return;
+      }
+      if (!context.mounted) return;
+    }
+
+    if (result.proPlan) {
+      app.applySubscription(
+        proPlan: true,
+        subscriptionId: result.subscriptionId ?? session.subscriptionId,
+        status: result.status,
+      );
+      showSnack(context, 'You are on Shop Pro (${result.subscriptionId ?? session.subscriptionId}).');
+    } else {
+      showSnack(context, result.message ?? 'Subscription did not go through. Nothing was charged.');
+    }
+  }
+
+  Future<void> _syncSubscription(BuildContext context) async {
+    final app = context.read<AppCubit>();
+    await runAction(context, () async {
+      final result = await paymentService.syncSubscription();
+      app.applySubscription(
+        proPlan: result.proPlan,
+        subscriptionId: result.subscriptionId ?? app.state.paypalSubscriptionId,
+        status: result.status,
+      );
+      if (context.mounted) {
+        showSnack(
+          context,
+          result.proPlan
+              ? 'Shop Pro is active on PayPal.'
+              : result.pendingApproval
+              ? 'Subscription is still waiting for PayPal approval.'
+              : 'Subscription status: ${result.status}.',
+        );
+      }
+    });
+  }
+
+  Future<void> _cancelSubscription(BuildContext context) async {
+    final app = context.read<AppCubit>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Cancel Shop Pro?'),
+        content: const Text(
+          'This cancels your RM 19 / month recurring subscription in PayPal Sandbox and switches your account back to Free.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep Pro')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Cancel subscription')),
+        ],
+      ),
+    );
+    if (!(ok ?? false) || !context.mounted) return;
+    await runAction(context, () async {
+      final result = await paymentService.cancelSubscription();
+      app.applySubscription(
+        proPlan: result.proPlan,
+        subscriptionId: result.subscriptionId ?? app.state.paypalSubscriptionId,
+        status: result.status,
+      );
+    }, done: 'Shop Pro subscription cancelled. You are back on the Free plan.');
   }
 
   @override
@@ -101,7 +205,7 @@ class ProfileScreen extends StatelessWidget {
                       price: 'RM 0',
                       note: 'Ad banner shown',
                       selected: !app.proPlan,
-                      onTap: app.proPlan ? () => runAction(context, () => cubit.setProPlan(false)) : null,
+                      onTap: app.proPlan ? () => _cancelSubscription(context) : null,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -116,6 +220,16 @@ class ProfileScreen extends StatelessWidget {
                   ),
                 ],
               ),
+              if (app.proPlan || app.paypalSubscriptionId != null) ...[
+                const SizedBox(height: 12),
+                _SubscriptionCard(
+                  proPlan: app.proPlan,
+                  subscriptionId: app.paypalSubscriptionId,
+                  status: app.subscriptionStatus,
+                  onSync: () => _syncSubscription(context),
+                  onCancel: app.proPlan ? () => _cancelSubscription(context) : null,
+                ),
+              ],
               const SizedBox(height: 16),
               Card(
                 child: Column(
@@ -199,6 +313,76 @@ class ProfileScreen extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SubscriptionCard extends StatelessWidget {
+  const _SubscriptionCard({
+    required this.proPlan,
+    required this.subscriptionId,
+    required this.status,
+    required this.onSync,
+    this.onCancel,
+  });
+
+  final bool proPlan;
+  final String? subscriptionId;
+  final String status;
+  final VoidCallback onSync;
+  final VoidCallback? onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final (String label, Tone tone, IconData icon) = switch (status) {
+      'active' => ('Active', Tone.success, Icons.verified),
+      'pending' => ('Pending approval', Tone.warning, Icons.hourglass_top),
+      'suspended' => ('Suspended', Tone.danger, Icons.pause_circle),
+      'expired' => ('Expired', Tone.neutral, Icons.history),
+      'cancelled' => ('Cancelled', Tone.neutral, Icons.cancel_outlined),
+      _ => proPlan ? ('Active', Tone.success, Icons.verified) : ('Inactive', Tone.neutral, Icons.info_outline),
+    };
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(child: Text('PayPal subscription', style: t.textTheme.titleSmall)),
+                const SizedBox(width: 8),
+                StatusChip(label: label, tone: tone, icon: icon),
+              ],
+            ),
+            if (subscriptionId != null && subscriptionId!.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              KeyValueRow('Subscription ID', subscriptionId!),
+            ],
+            const SizedBox(height: 4),
+            Text('RM 19.00 / month · PayPal Sandbox', style: t.textTheme.bodySmall),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: onSync,
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('Check status'),
+                ),
+                if (onCancel != null)
+                  TextButton(
+                    onPressed: onCancel,
+                    child: Text('Cancel subscription', style: TextStyle(color: t.colorScheme.error)),
+                  ),
+              ],
+            ),
+          ],
         ),
       ),
     );

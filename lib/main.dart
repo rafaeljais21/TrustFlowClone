@@ -10,6 +10,7 @@ import 'data/supabase_repository.dart';
 import 'screens/lock.dart';
 import 'screens/login.dart';
 import 'screens/shell.dart';
+import 'services.dart';
 import 'state/app_cubit.dart';
 import 'state/shop_cubit.dart';
 import 'theme.dart';
@@ -23,6 +24,8 @@ Future<void> main() async {
     authOptions: const FlutterAuthClientOptions(localStorage: SecureSessionStorage()),
   );
   final client = Supabase.instance.client;
+  const useMockPaypal = bool.fromEnvironment('USE_MOCK_PAYPAL', defaultValue: false);
+  paymentService = useMockPaypal ? LocalPaymentService() : SupabasePaymentService(client);
   final store = await PrefsLocalStore.open();
   runApp(TrustFlowApp(auth: SupabaseAuthRepository(client), shop: SupabaseShopRepository(client), store: store));
 }

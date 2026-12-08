@@ -395,7 +395,11 @@ class MemoryAuthRepository implements AuthRepository {
   Future<void> signOut() async => _current = null;
 
   @override
-  Future<void> setProPlan(bool pro) async => _current = _current?.copyWith(proPlan: pro);
+  Future<void> setProPlan(bool pro) async =>
+      _current = _current?.copyWith(proPlan: pro, subscriptionStatus: pro ? 'active' : 'cancelled');
+
+  @override
+  Future<UserProfile?> refreshProfile() async => _current;
 }
 
 String stageNote(OrderStage stage) => switch (stage) {

@@ -26,6 +26,7 @@ third-party packages.
 | 4 | Android could back up the app's data, including the sign-in session. | Medium | `android:allowBackup="false"`. |
 | 5 | The sign-in session was stored in plain app preferences. | Medium | Now stored in the Android Keystore through `flutter_secure_storage` (`lib/data/secure_session_storage.dart`). |
 | 6 | Order sizes had no upper bound. | Low | `place_order` caps cart size (50 lines) and quantity (100,000). |
+| 7 | Users could set `profiles.plan = 'pro'` directly from the phone, and online PayPal payments needed manual confirmation. | Medium | Migration 008 + Supabase Edge Functions (`paypal-checkout`, `paypal-subscription`): revokes client `UPDATE (plan)` on `profiles`, verifies PayPal subscriptions server-side, prices carts server-side, captures PayPal Sandbox orders server-side, and marks orders paid through a `service_role`-only `place_paid_order` RPC. |
 
 ## Already in place (verified)
 
@@ -46,7 +47,6 @@ third-party packages.
 | Item | Why it matters | What to do |
 |---|---|---|
 | Release APK is signed with the debug key | Anyone could build an "update" signed the same way | Create your own upload keystore before giving the APK to real users, and keep its password private |
-| Users can set their own plan to Pro | Monetisation bypass (sandbox only) | Move the upgrade into a Cloud Function that checks the PayPal subscription server-side |
-| Online payments are confirmed by hand | Safe, but needs the owner to check PayPal | A Cloud Function that captures the PayPal order server-side can mark it paid automatically |
+| PayPal Edge Functions require deployment & secrets | Sandbox checkout and subscriptions need `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET` on the server | Run migration `008_paypal_checkout_and_subscriptions.sql`, set Supabase Secrets, and deploy `paypal-checkout`, `paypal-subscription`, and `paypal-return` |
 | Leaked-password protection is off | Users could pick a password known from breaches | Supabase dashboard → Authentication → enable leaked password protection (may need a paid Supabase plan) |
 | Demo password `TrustFlow2026!` is in the code and seed data | Fine for a demo, unsafe for real users | Keep the GitHub repository private; change the passwords before any real pilot |

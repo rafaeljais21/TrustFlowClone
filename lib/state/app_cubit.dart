@@ -35,6 +35,8 @@ class AppState {
   String get name => profile?.name ?? '';
   String get email => profile?.email ?? '';
   bool get proPlan => profile?.proPlan ?? false;
+  String? get paypalSubscriptionId => profile?.paypalSubscriptionId;
+  String get subscriptionStatus => profile?.subscriptionStatus ?? 'none';
   String get initials => profile?.initials ?? '?';
 
   AppState withProfile(AuthStatus status, UserProfile? profile) => AppState(
@@ -111,7 +113,29 @@ class AppCubit extends Cubit<AppState> {
   Future<void> setProPlan(bool value) async {
     await _auth.setProPlan(value);
     final p = state.profile;
-    if (p != null) emit(state.withProfile(state.status, p.copyWith(proPlan: value)));
+    if (p != null) {
+      emit(
+        state.withProfile(state.status, p.copyWith(proPlan: value, subscriptionStatus: value ? 'active' : 'cancelled')),
+      );
+    }
+  }
+
+  /// Applies a server-verified PayPal subscription update to the current session.
+  void applySubscription({required bool proPlan, String? subscriptionId, required String status}) {
+    final p = state.profile;
+    if (p == null) return;
+    emit(
+      state.withProfile(
+        state.status,
+        p.copyWith(proPlan: proPlan, paypalSubscriptionId: subscriptionId, subscriptionStatus: status),
+      ),
+    );
+  }
+
+  /// Reloads the profile from the server so plan and subscription fields stay fresh.
+  Future<void> refreshProfile() async {
+    final profile = await _auth.refreshProfile();
+    if (profile != null) emit(state.withProfile(AuthStatus.signedIn, profile));
   }
 
   void setDarkMode(bool value) {

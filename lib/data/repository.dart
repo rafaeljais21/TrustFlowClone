@@ -34,6 +34,10 @@ abstract class AuthRepository {
   Future<void> signOut();
 
   Future<void> setProPlan(bool pro);
+
+  /// Reloads the signed-in profile from the server (e.g. after a PayPal
+  /// subscription change). Returns null when signed out.
+  Future<UserProfile?> refreshProfile();
 }
 
 /// Shop data. The watch* streams emit the current rows straight away and again

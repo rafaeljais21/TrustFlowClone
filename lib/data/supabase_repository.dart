@@ -1,9 +1,9 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models.dart';
+import '../platform_env.dart';
 import 'repository.dart';
 
 /// Runs [action] and turns Supabase and network errors into [AppException].
@@ -14,10 +14,13 @@ Future<T> _run<T>(Future<T> Function() action) async {
     throw AppException(_authMessage(e));
   } on PostgrestException catch (e) {
     throw AppException(e.message);
-  } on SocketException {
-    throw const AppException('No internet connection. Check your connection and try again.');
   } on TimeoutException {
     throw const AppException('The server took too long to answer. Please try again.');
+  } on Object catch (e) {
+    if (isSocketException(e)) {
+      throw const AppException('No internet connection. Check your connection and try again.');
+    }
+    rethrow;
   }
 }
 
@@ -35,7 +38,7 @@ double _num(Object? v) => (v as num?)?.toDouble() ?? 0;
 
 DateTime _time(Object? v) => DateTime.parse(v as String).toLocal();
 
-ShopOrder _order(Map<String, dynamic> m) => ShopOrder(
+ShopOrder shopOrderFromMap(Map<String, dynamic> m) => ShopOrder(
   id: m['id'] as String,
   title: m['title'] as String,
   customer: m['customer_name'] as String,
@@ -76,12 +79,15 @@ class SupabaseAuthRepository implements AuthRepository {
 
   Future<UserProfile> _loadProfile(User user) async {
     final row = await _client.from('profiles').select().eq('id', user.id).single();
+    final isPro = row['plan'] == 'pro';
     return UserProfile(
       id: user.id,
       name: row['full_name'] as String? ?? '',
       email: user.email ?? '',
       role: _role(row['role'] as String?),
-      proPlan: row['plan'] == 'pro',
+      proPlan: isPro,
+      paypalSubscriptionId: row['paypal_subscription_id'] as String?,
+      subscriptionStatus: row['subscription_status'] as String? ?? (isPro ? 'active' : 'none'),
     );
   }
 
@@ -131,6 +137,13 @@ class SupabaseAuthRepository implements AuthRepository {
     if (id == null) throw const AppException('Please sign in again.');
     await _client.from('profiles').update({'plan': pro ? 'pro' : 'free'}).eq('id', id);
   });
+
+  @override
+  Future<UserProfile?> refreshProfile() async {
+    final user = _client.auth.currentUser;
+    if (user == null) return null;
+    return _run(() => _loadProfile(user));
+  }
 }
 
 class SupabaseShopRepository implements ShopRepository {
@@ -150,7 +163,7 @@ class SupabaseShopRepository implements ShopRepository {
   }
 
   @override
-  Stream<List<ShopOrder>> watchOrders() => _watch('orders', _order, orderBy: 'created_at');
+  Stream<List<ShopOrder>> watchOrders() => _watch('orders', shopOrderFromMap, orderBy: 'created_at');
 
   @override
   Stream<List<Product>> watchProducts() =>
@@ -208,7 +221,7 @@ class SupabaseShopRepository implements ShopRepository {
             'p_payment_ref': paymentRef,
           },
         );
-        return _order(Map<String, dynamic>.from(row as Map));
+        return shopOrderFromMap(Map<String, dynamic>.from(row as Map));
       });
 
   @override
@@ -218,7 +231,7 @@ class SupabaseShopRepository implements ShopRepository {
           'request_quote',
           params: {'p_product_id': productId, 'p_qty': qty, 'p_lamination': lamination},
         );
-        return _order(Map<String, dynamic>.from(row as Map));
+        return shopOrderFromMap(Map<String, dynamic>.from(row as Map));
       });
 
   @override

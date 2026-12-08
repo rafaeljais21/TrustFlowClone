@@ -19,6 +19,8 @@ class UserProfile {
     required this.email,
     required this.role,
     this.proPlan = false,
+    this.paypalSubscriptionId,
+    this.subscriptionStatus = 'none',
   });
 
   final String id;
@@ -26,6 +28,8 @@ class UserProfile {
   final String email;
   final Role role;
   final bool proPlan;
+  final String? paypalSubscriptionId;
+  final String subscriptionStatus;
 
   String get initials {
     final parts = name.split(' ').where((p) => p.isNotEmpty).toList();
@@ -33,8 +37,20 @@ class UserProfile {
     return parts.take(2).map((p) => p[0].toUpperCase()).join();
   }
 
-  UserProfile copyWith({bool? proPlan}) =>
-      UserProfile(id: id, name: name, email: email, role: role, proPlan: proPlan ?? this.proPlan);
+  UserProfile copyWith({
+    bool? proPlan,
+    String? paypalSubscriptionId,
+    bool clearSubscriptionId = false,
+    String? subscriptionStatus,
+  }) => UserProfile(
+    id: id,
+    name: name,
+    email: email,
+    role: role,
+    proPlan: proPlan ?? this.proPlan,
+    paypalSubscriptionId: clearSubscriptionId ? null : (paypalSubscriptionId ?? this.paypalSubscriptionId),
+    subscriptionStatus: subscriptionStatus ?? this.subscriptionStatus,
+  );
 }
 
 enum OrderStage { pending, artwork, printing, ready, done }

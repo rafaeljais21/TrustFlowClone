@@ -54,7 +54,7 @@ List<Checkpoint> trustTrail(ShopOrder o, {List<Incident> incidents = const []}) 
     payment = Checkpoint(
       title: 'Payment confirmed',
       detail: 'Paid ${rm(o.total)} online · ${o.paymentRef}',
-      proof: 'Confirmed by the shop in its PayPal account, not taken from a screenshot',
+      proof: 'Verified with PayPal, not taken from a screenshot',
       icon: Icons.verified,
       state: CheckpointState.done,
     );
