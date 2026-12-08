@@ -1,5 +1,3 @@
-import 'dart:io' show Platform;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -8,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../data/repository.dart';
 import '../l10n.dart';
 import '../location.dart';
+import '../platform_env.dart';
 import '../widgets.dart';
 
 class FulfilmentChoice {
@@ -20,7 +19,7 @@ class FulfilmentChoice {
 }
 
 /// Widget tests have no network, so map tiles are left out there.
-final bool _loadTiles = !Platform.environment.containsKey('FLUTTER_TEST');
+final bool _loadTiles = !isFlutterTest;
 
 /// Screen 6: delivery and pickup map (OpenStreetMap).
 class MapScreen extends StatefulWidget {

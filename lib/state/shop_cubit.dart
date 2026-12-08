@@ -154,9 +154,15 @@ class ShopCubit extends Cubit<ShopState> {
   Future<ShopOrder> placeOrder({required double deliveryFee, String? paymentRef}) async {
     final order = await _repo.placeOrder(state.cart, deliveryFee: deliveryFee, paymentRef: paymentRef);
     // Show the new order straight away; the live stream confirms it shortly.
+    recordServerOrder(order);
+    return order;
+  }
+
+  /// Adds an order already created on the server (e.g. by the PayPal Edge
+  /// Function after capture) and clears the local cart.
+  void recordServerOrder(ShopOrder order) {
     emit(state.copyWith(cart: const [], orders: [order, ...state.orders.where((o) => o.id != order.id)]));
     _store.saveCart(const []);
-    return order;
   }
 
   Future<ShopOrder> requestQuote({required String productId, required int qty, required bool lamination}) async {

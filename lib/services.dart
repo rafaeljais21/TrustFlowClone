@@ -1,37 +1,294 @@
-/// Services that will run on the server.
-///
-/// In the final build these calls go to Firebase Cloud Functions, which hold
-/// the PayPal and AI API keys so no key ships inside the APK. Until then the
-/// Local* classes below run the same logic on the phone.
+/// Services that run on the server (Supabase Edge Functions), behind
+/// interfaces so automated tests run offline with Local* implementations.
 library;
 
+import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'data/repository.dart';
+import 'data/supabase_repository.dart' show shopOrderFromMap;
 import 'models.dart';
 import 'receipt_reader.dart';
 
 export 'receipt_reader.dart' show ReceiptFields;
 
-// Payments
+// Payments (PayPal Sandbox Checkout & Subscriptions)
 
-class PaymentResult {
-  const PaymentResult({required this.success, required this.reference});
+/// Returned when a PayPal Sandbox checkout order is created on the server.
+class CheckoutSession {
+  const CheckoutSession({required this.paypalOrderId, required this.total, this.currency = 'MYR', this.approveUrl});
 
-  final bool success;
+  final String paypalOrderId;
+  final double total;
+  final String currency;
+
+  /// PayPal Sandbox approval link to open in the browser. Null in local test
+  /// mode where approval is simulated.
+  final Uri? approveUrl;
+
+  bool get requiresApproval => approveUrl != null;
+}
+
+/// Result of capturing a PayPal Sandbox order on the server.
+class CheckoutCaptureResult {
+  const CheckoutCaptureResult({
+    required this.captured,
+    required this.reference,
+    this.order,
+    this.pendingApproval = false,
+    this.message,
+  });
+
+  final bool captured;
   final String reference;
+
+  /// Set when the Edge Function verified capture with PayPal and created the
+  /// paid order server-side.
+  final ShopOrder? order;
+
+  /// True when the buyer has not finished clicking "Pay Now" in PayPal yet.
+  final bool pendingApproval;
+  final String? message;
+}
+
+/// Returned when a PayPal Sandbox Shop Pro subscription is created.
+class SubscriptionSession {
+  const SubscriptionSession({required this.subscriptionId, this.approveUrl});
+
+  final String subscriptionId;
+
+  /// PayPal Sandbox subscription approval link. Null in local test mode.
+  final Uri? approveUrl;
+
+  bool get requiresApproval => approveUrl != null;
+}
+
+/// Verified state of the signed-in user's PayPal Shop Pro subscription.
+class SubscriptionResult {
+  const SubscriptionResult({
+    required this.proPlan,
+    required this.status,
+    this.subscriptionId,
+    this.pendingApproval = false,
+    this.message,
+  });
+
+  final bool proPlan;
+
+  /// One of: none, pending, active, cancelled, suspended, expired.
+  final String status;
+  final String? subscriptionId;
+  final bool pendingApproval;
+  final String? message;
 }
 
 abstract class PaymentService {
-  Future<PaymentResult> pay({required double amount, required String description});
+  Future<CheckoutSession> startCheckout({required List<CartItem> items, required double deliveryFee});
+  Future<CheckoutCaptureResult> captureCheckout(String paypalOrderId);
+
+  Future<SubscriptionSession> startSubscription();
+  Future<SubscriptionResult> confirmSubscription(String subscriptionId);
+  Future<SubscriptionResult> syncSubscription();
+  Future<SubscriptionResult> cancelSubscription();
 }
 
-/// Simulates the PayPal sandbox create-and-capture flow. No money moves.
+/// Offline / test implementation of [PaymentService]. No network calls and no
+/// real money moves.
 class LocalPaymentService implements PaymentService {
-  @override
-  Future<PaymentResult> pay({required double amount, required String description}) async {
-    await Future<void>.delayed(const Duration(milliseconds: 1400));
+  String? _activeSubId;
+  bool _pro = false;
+
+  String _randomId(String prefix) {
     final id = Random().nextInt(0xFFFFFF).toRadixString(16).toUpperCase().padLeft(6, '0');
-    return PaymentResult(success: true, reference: 'PAYID-SBX-$id');
+    return '$prefix-$id';
+  }
+
+  @override
+  Future<CheckoutSession> startCheckout({required List<CartItem> items, required double deliveryFee}) async {
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    final subtotal = items.fold<double>(0, (s, i) => s + i.total);
+    return CheckoutSession(paypalOrderId: _randomId('PAYID-SBX'), total: subtotal + deliveryFee);
+  }
+
+  @override
+  Future<CheckoutCaptureResult> captureCheckout(String paypalOrderId) async {
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    return CheckoutCaptureResult(captured: true, reference: paypalOrderId);
+  }
+
+  @override
+  Future<SubscriptionSession> startSubscription() async {
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    return SubscriptionSession(subscriptionId: _randomId('I-SBX'));
+  }
+
+  @override
+  Future<SubscriptionResult> confirmSubscription(String subscriptionId) async {
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    _activeSubId = subscriptionId;
+    _pro = true;
+    return SubscriptionResult(proPlan: true, status: 'active', subscriptionId: subscriptionId);
+  }
+
+  @override
+  Future<SubscriptionResult> syncSubscription() async {
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    return SubscriptionResult(
+      proPlan: _pro,
+      status: _pro ? 'active' : (_activeSubId == null ? 'none' : 'cancelled'),
+      subscriptionId: _activeSubId,
+    );
+  }
+
+  @override
+  Future<SubscriptionResult> cancelSubscription() async {
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    _pro = false;
+    return SubscriptionResult(proPlan: false, status: 'cancelled', subscriptionId: _activeSubId);
+  }
+}
+
+/// Live PayPal Sandbox client backed by TrustFlow's Supabase Edge Functions
+/// (`paypal-checkout` and `paypal-subscription`). All PayPal API keys stay on
+/// the server and never ship inside the app.
+class SupabasePaymentService implements PaymentService {
+  SupabasePaymentService(this._client);
+
+  final SupabaseClient _client;
+
+  Future<Map<String, dynamic>> _invoke(String functionName, Map<String, Object?> body) async {
+    try {
+      final response = await _client.functions.invoke(functionName, body: body).timeout(const Duration(seconds: 25));
+      return _decodePayload(response.data);
+    } on FunctionException catch (e) {
+      throw AppException(_functionErrorMessage(functionName, e));
+    } on TimeoutException {
+      throw const AppException('PayPal took too long to respond. Please try again.');
+    } on AppException {
+      rethrow;
+    } on Object catch (e) {
+      final text = e.toString();
+      if (text.contains('SocketException') || text.contains('ClientException') || text.contains('Failed host lookup')) {
+        throw const AppException('No internet connection. Check your connection and try again.');
+      }
+      throw const AppException('Could not reach the PayPal payment server. Please try again.');
+    }
+  }
+
+  static Map<String, dynamic> _decodePayload(Object? data) {
+    if (data is Map<String, dynamic>) return data;
+    if (data is Map) return Map<String, dynamic>.from(data);
+    if (data is String && data.trim().isNotEmpty) {
+      final decoded = jsonDecode(data);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    }
+    return const {};
+  }
+
+  static String _functionErrorMessage(String functionName, FunctionException e) {
+    final details = e.details;
+    if (details is Map) {
+      final msg = details['error'] ?? details['message'];
+      if (msg is String && msg.trim().isNotEmpty) return msg.trim();
+    } else if (details is String && details.trim().isNotEmpty) {
+      try {
+        final parsed = jsonDecode(details);
+        if (parsed is Map) {
+          final msg = parsed['error'] ?? parsed['message'];
+          if (msg is String && msg.trim().isNotEmpty) return msg.trim();
+        }
+      } catch (_) {
+        // Fall through to status-based messages.
+      }
+    }
+    if (e.status == 404) {
+      return 'PayPal server function "$functionName" is not deployed in Supabase yet.';
+    }
+    if (e.status == 401) {
+      return 'Your sign-in session expired. Please sign out and sign in again.';
+    }
+    return 'PayPal request failed (HTTP ${e.status}). Please try again.';
+  }
+
+  @override
+  Future<CheckoutSession> startCheckout({required List<CartItem> items, required double deliveryFee}) async {
+    final data = await _invoke('paypal-checkout', {
+      'action': 'create',
+      'items': [
+        for (final i in items) {'product_id': i.productId, 'qty': i.qty, 'lamination': i.lamination},
+      ],
+      'delivery_fee': deliveryFee,
+    });
+    final orderId = data['paypal_order_id'] as String?;
+    final approveUrl = data['approve_url'] as String?;
+    final total = (data['total'] as num?)?.toDouble() ?? 0;
+    final currency = data['currency'] as String? ?? 'MYR';
+    if (orderId == null || orderId.isEmpty || approveUrl == null || approveUrl.isEmpty) {
+      throw const AppException('PayPal did not return a checkout link. Please try again.');
+    }
+    return CheckoutSession(paypalOrderId: orderId, total: total, currency: currency, approveUrl: Uri.parse(approveUrl));
+  }
+
+  @override
+  Future<CheckoutCaptureResult> captureCheckout(String paypalOrderId) async {
+    final data = await _invoke('paypal-checkout', {'action': 'capture', 'paypal_order_id': paypalOrderId});
+    final status = (data['status'] as String? ?? '').toLowerCase();
+    if (status == 'pending_approval') {
+      return CheckoutCaptureResult(
+        captured: false,
+        reference: paypalOrderId,
+        pendingApproval: true,
+        message: data['message'] as String? ?? 'Please finish approving the payment in PayPal first.',
+      );
+    }
+    final orderMap = data['order'];
+    final captureId = data['capture_id'] as String? ?? paypalOrderId;
+    return CheckoutCaptureResult(
+      captured: status == 'completed',
+      reference: captureId,
+      order: orderMap is Map ? shopOrderFromMap(Map<String, dynamic>.from(orderMap)) : null,
+      message: data['message'] as String?,
+    );
+  }
+
+  @override
+  Future<SubscriptionSession> startSubscription() async {
+    final data = await _invoke('paypal-subscription', {'action': 'create'});
+    final subId = data['subscription_id'] as String?;
+    final approveUrl = data['approve_url'] as String?;
+    if (subId == null || subId.isEmpty || approveUrl == null || approveUrl.isEmpty) {
+      throw const AppException('PayPal did not return a subscription link. Please try again.');
+    }
+    return SubscriptionSession(subscriptionId: subId, approveUrl: Uri.parse(approveUrl));
+  }
+
+  SubscriptionResult _parseSubscription(Map<String, dynamic> data) => SubscriptionResult(
+    proPlan: data['pro_plan'] as bool? ?? false,
+    status: data['status'] as String? ?? 'none',
+    subscriptionId: data['subscription_id'] as String?,
+    pendingApproval: data['pending_approval'] as bool? ?? false,
+    message: data['message'] as String?,
+  );
+
+  @override
+  Future<SubscriptionResult> confirmSubscription(String subscriptionId) async {
+    final data = await _invoke('paypal-subscription', {'action': 'confirm', 'subscription_id': subscriptionId});
+    return _parseSubscription(data);
+  }
+
+  @override
+  Future<SubscriptionResult> syncSubscription() async {
+    final data = await _invoke('paypal-subscription', {'action': 'sync'});
+    return _parseSubscription(data);
+  }
+
+  @override
+  Future<SubscriptionResult> cancelSubscription() async {
+    final data = await _invoke('paypal-subscription', {'action': 'cancel'});
+    return _parseSubscription(data);
   }
 }
 
@@ -388,6 +645,7 @@ class LocalAiService implements AiService {
   }
 }
 
-/// Swap these for the Cloud Function clients when the backend is ready.
-final PaymentService paymentService = LocalPaymentService();
+/// Live builds swap [paymentService] to [SupabasePaymentService] in main.dart.
+/// Tests keep [LocalPaymentService] so the test suite runs offline.
+PaymentService paymentService = LocalPaymentService();
 final AiService aiService = LocalAiService();

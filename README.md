@@ -55,10 +55,16 @@ SQL is in `supabase/`:
 - `migrations/002_security.sql` Row Level Security and server functions
 - `migrations/003_private_helpers.sql`, `004_use_private_helpers.sql` role helpers moved out of the public API
 - `migrations/005_advance_from_stage.sql` stops a double tap from skipping a stage
+- `migrations/006_handover_needs_payment.sql` refuses handover before payment is confirmed
+- `migrations/007_server_trusts_no_client_payment.sql` stops clients from self-marking orders paid
+- `migrations/008_paypal_checkout_and_subscriptions.sql` PayPal server sessions, `place_paid_order`, and server-controlled Shop Pro subscriptions
+- `functions/paypal-checkout`, `functions/paypal-subscription`, `functions/paypal-return` Supabase Edge Functions for PayPal Sandbox Orders v2 and Subscriptions v1
 - `seed.sql` pilot accounts and demo data
 
 To set up a new project, run the migrations in order in the Supabase SQL editor,
-then `seed.sql`, and put the new URL and publishable key in `lib/config.dart`.
+then `seed.sql`, set `PAYPAL_CLIENT_ID` and `PAYPAL_CLIENT_SECRET` in Supabase
+Edge Function secrets, deploy the three PayPal Edge Functions, and put the new
+URL and publishable key in `lib/config.dart`.
 
 ## Screens
 
@@ -105,9 +111,12 @@ Working:
 - MyInvois-layout JSON export of the e-invoice, general-public (consolidated)
   format. Not submitted to or validated by LHDN; the shop's tax numbers in
   `lib/myinvois.dart` are placeholders
+- PayPal Sandbox checkout (Orders API v2) and Shop Pro recurring subscription
+  (Subscriptions API v1) via Supabase Edge Functions (`paypal-checkout`,
+  `paypal-subscription`, `paypal-return`). Pass `--dart-define=USE_MOCK_PAYPAL=true`
+  to test without deployed Edge Functions.
 
 Not connected yet:
-- PayPal sandbox (payments are simulated; the PayPal Edge Function will call `place_order` after capture)
 - Language-model explanation for the receipt check (Edge Function)
 - Hive offline cache
 - Saving the delivery address with the order
