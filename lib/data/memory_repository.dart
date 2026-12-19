@@ -272,7 +272,13 @@ class MemoryShopRepository implements ShopRepository {
   Future<void> markPaid(String orderId) async {
     final o = _orderById(orderId);
     if (o.paid) return;
-    _replaceOrder(o.copyWith(paid: true, paidAt: DateTime.now(), note: 'Paid at counter · checked'));
+    _replaceOrder(
+      o.copyWith(
+        paid: true,
+        paidAt: DateTime.now(),
+        note: o.paymentRef != null ? 'Paid online · confirmed' : 'Paid at counter · checked',
+      ),
+    );
   }
 
   @override
@@ -396,6 +402,9 @@ class MemoryAuthRepository implements AuthRepository {
 
   @override
   Future<void> setProPlan(bool pro) async => _current = _current?.copyWith(proPlan: pro);
+
+  @override
+  Future<UserProfile?> refreshProfile() async => _current;
 }
 
 String stageNote(OrderStage stage) => switch (stage) {

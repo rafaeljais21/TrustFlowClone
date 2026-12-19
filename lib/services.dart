@@ -7,31 +7,180 @@ library;
 
 import 'dart:math';
 
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'data/repository.dart';
+import 'data/supabase_repository.dart';
 import 'models.dart';
 import 'receipt_reader.dart';
+import 'screens/paypal_webview.dart';
 
 export 'receipt_reader.dart' show ReceiptFields;
 
 // Payments
 
 class PaymentResult {
-  const PaymentResult({required this.success, required this.reference});
+  const PaymentResult({required this.success, required this.reference, this.order, this.cancelled = false});
 
   final bool success;
   final String reference;
+
+  /// Populated when the server-side PayPal capture created or updated the order.
+  final ShopOrder? order;
+  final bool cancelled;
 }
 
 abstract class PaymentService {
   Future<PaymentResult> pay({required double amount, required String description});
+
+  Future<PaymentResult> payForCart({
+    required BuildContext context,
+    required List<CartItem> items,
+    required double deliveryFee,
+  });
+
+  Future<PaymentResult> payForExistingOrder({required BuildContext context, required ShopOrder order});
+
+  Future<PaymentResult> payForProPlan({required BuildContext context});
 }
 
-/// Simulates the PayPal sandbox create-and-capture flow. No money moves.
+/// Simulates the PayPal sandbox create-and-capture flow for offline tests.
 class LocalPaymentService implements PaymentService {
   @override
   Future<PaymentResult> pay({required double amount, required String description}) async {
     await Future<void>.delayed(const Duration(milliseconds: 1400));
     final id = Random().nextInt(0xFFFFFF).toRadixString(16).toUpperCase().padLeft(6, '0');
     return PaymentResult(success: true, reference: 'PAYID-SBX-$id');
+  }
+
+  @override
+  Future<PaymentResult> payForCart({
+    required BuildContext context,
+    required List<CartItem> items,
+    required double deliveryFee,
+  }) {
+    final total = items.fold<double>(0, (s, i) => s + i.total) + deliveryFee;
+    return pay(amount: total, description: 'TrustFlow order');
+  }
+
+  @override
+  Future<PaymentResult> payForExistingOrder({required BuildContext context, required ShopOrder order}) =>
+      pay(amount: order.total, description: 'TrustFlow #${order.id}');
+
+  @override
+  Future<PaymentResult> payForProPlan({required BuildContext context}) =>
+      pay(amount: 19, description: 'Shop Pro monthly');
+}
+
+/// Real PayPal Sandbox checkout backed by Supabase Edge Functions
+/// (`paypal-create-order` and `paypal-capture-order`) and [PayPalWebViewScreen].
+class SupabasePayPalService implements PaymentService {
+  SupabasePayPalService(this._client);
+
+  final SupabaseClient _client;
+
+  @override
+  Future<PaymentResult> pay({required double amount, required String description}) {
+    throw const AppException('Use PayPal checkout from cart, order detail, or Shop Pro.');
+  }
+
+  @override
+  Future<PaymentResult> payForCart({
+    required BuildContext context,
+    required List<CartItem> items,
+    required double deliveryFee,
+  }) => _runFlow(
+    context,
+    createBody: {
+      'purpose': 'order',
+      'items': [
+        for (final i in items) {'product_id': i.productId, 'qty': i.qty, 'lamination': i.lamination},
+      ],
+      'delivery_fee': deliveryFee,
+    },
+    title: 'Pay with PayPal',
+  );
+
+  @override
+  Future<PaymentResult> payForExistingOrder({required BuildContext context, required ShopOrder order}) => _runFlow(
+    context,
+    createBody: {'purpose': 'existing_order', 'order_id': order.id},
+    title: 'Pay #${order.id}',
+  );
+
+  @override
+  Future<PaymentResult> payForProPlan({required BuildContext context}) => _runFlow(
+    context,
+    createBody: {'purpose': 'pro_plan'},
+    title: 'Shop Pro · PayPal',
+  );
+
+  Future<PaymentResult> _runFlow(
+    BuildContext context, {
+    required Map<String, dynamic> createBody,
+    required String title,
+  }) async {
+    final navigator = Navigator.of(context);
+    final created = await _invoke('paypal-create-order', createBody);
+    final approveUrl = created['approve_url'] as String?;
+    final returnUrl = created['return_url'] as String? ?? 'https://trustflow.local/paypal-return';
+    final cancelUrl = created['cancel_url'] as String? ?? 'https://trustflow.local/paypal-cancel';
+    final paypalOrderId = created['paypal_order_id'] as String?;
+
+    if (approveUrl == null || paypalOrderId == null) {
+      throw const AppException('PayPal did not return a checkout link.');
+    }
+
+    final approval = await navigator.push<PayPalApprovalResult>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => PayPalWebViewScreen(
+          approveUrl: approveUrl,
+          returnUrl: returnUrl,
+          cancelUrl: cancelUrl,
+          paypalOrderId: paypalOrderId,
+          title: title,
+          onConfirmCapture: (id) async {
+            final res = await _invoke('paypal-capture-order', {'paypal_order_id': id});
+            if (res['pending_approval'] == true) return null;
+            return res;
+          },
+        ),
+      ),
+    );
+
+    if (approval == null || !approval.approved) {
+      return const PaymentResult(success: false, reference: '', cancelled: true);
+    }
+
+    final resolvedId = approval.paypalOrderId.isNotEmpty ? approval.paypalOrderId : paypalOrderId;
+    final captured = approval.capturedData ?? await _invoke('paypal-capture-order', {'paypal_order_id': resolvedId});
+    if (captured['pending_approval'] == true) {
+      throw AppException((captured['message'] ?? 'PayPal approval was not completed.').toString());
+    }
+
+    final orderMap = captured['order'];
+    final order = orderMap is Map ? orderFromServerMap(Map<String, dynamic>.from(orderMap)) : null;
+    final ref = captured['reference'] as String? ?? resolvedId;
+    return PaymentResult(success: true, reference: ref, order: order);
+  }
+
+  Future<Map<String, dynamic>> _invoke(String fn, Map<String, dynamic> body) async {
+    try {
+      final res = await _client.functions.invoke(fn, body: body);
+      final data = res.data is Map ? Map<String, dynamic>.from(res.data as Map) : <String, dynamic>{};
+      if (res.status < 200 || res.status >= 300 || data['error'] != null) {
+        throw AppException((data['error'] ?? 'PayPal server error (${res.status}).').toString());
+      }
+      return data;
+    } on FunctionException catch (e) {
+      final details = e.details;
+      final msg = details is Map && details['error'] != null
+          ? details['error'].toString()
+          : (e.reasonPhrase ?? 'Could not reach PayPal payment server.');
+      throw AppException(msg);
+    }
   }
 }
 
@@ -388,6 +537,7 @@ class LocalAiService implements AiService {
   }
 }
 
-/// Swap these for the Cloud Function clients when the backend is ready.
-final PaymentService paymentService = LocalPaymentService();
+/// Live builds swap [paymentService] to [SupabasePayPalService] in main.dart.
+/// Tests keep [LocalPaymentService] so the test suite runs offline.
+PaymentService paymentService = LocalPaymentService();
 final AiService aiService = LocalAiService();

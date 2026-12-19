@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../data/repository.dart';
 import '../l10n.dart';
 import '../models.dart';
 import '../services.dart';
@@ -42,12 +43,30 @@ class ProfileScreen extends StatelessWidget {
     );
     if (!(ok ?? false) || !context.mounted) return;
     showSnack(context, 'Connecting to PayPal sandbox…');
-    final result = await paymentService.pay(amount: 19, description: 'Shop Pro monthly');
+    final PaymentResult result;
+    try {
+      result = await paymentService.payForProPlan(context: context);
+    } on AppException catch (e) {
+      if (context.mounted) showSnack(context, e.message);
+      return;
+    } catch (_) {
+      if (context.mounted) showSnack(context, 'Could not connect to PayPal. Nothing was charged.');
+      return;
+    }
     if (!context.mounted) return;
     if (result.success) {
-      await runAction(context, () => app.setProPlan(true), done: 'You are on Shop Pro (${result.reference}).');
+      if (paymentService is LocalPaymentService) {
+        await runAction(context, () => app.setProPlan(true), done: 'You are on Shop Pro (${result.reference}).');
+      } else {
+        await runAction(context, app.refreshProfile, done: 'You are on Shop Pro (${result.reference}).');
+      }
     } else {
-      showSnack(context, 'Subscription did not go through. Nothing was charged.');
+      showSnack(
+        context,
+        result.cancelled
+            ? 'PayPal checkout cancelled. Nothing was charged.'
+            : 'Subscription did not go through. Nothing was charged.',
+      );
     }
   }
 

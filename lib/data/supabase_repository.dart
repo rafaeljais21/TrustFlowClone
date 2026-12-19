@@ -51,6 +51,9 @@ ShopOrder _order(Map<String, dynamic> m) => ShopOrder(
   created: _time(m['created_at']),
 );
 
+/// Converts a server JSON order map into a [ShopOrder].
+ShopOrder orderFromServerMap(Map<String, dynamic> m) => _order(m);
+
 Product _product(Map<String, dynamic> m) => Product(
   id: m['id'] as String,
   name: m['name'] as String,
@@ -127,10 +130,18 @@ class SupabaseAuthRepository implements AuthRepository {
 
   @override
   Future<void> setProPlan(bool pro) => _run(() async {
-    final id = _client.auth.currentUser?.id;
-    if (id == null) throw const AppException('Please sign in again.');
-    await _client.from('profiles').update({'plan': pro ? 'pro' : 'free'}).eq('id', id);
+    if (pro) {
+      throw const AppException('Upgrade to Shop Pro through PayPal checkout.');
+    }
+    await _client.rpc('cancel_pro_plan');
   });
+
+  @override
+  Future<UserProfile?> refreshProfile() async {
+    final user = _client.auth.currentUser;
+    if (user == null) return null;
+    return _run(() => _loadProfile(user));
+  }
 }
 
 class SupabaseShopRepository implements ShopRepository {

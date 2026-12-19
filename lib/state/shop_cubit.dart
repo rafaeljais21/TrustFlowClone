@@ -151,6 +151,13 @@ class ShopCubit extends Cubit<ShopState> {
   Future<void> advanceStage(ShopOrder order) => _repo.advanceOrder(order.id, from: order.stage);
   Future<void> markPaid(String id) => _repo.markPaid(id);
 
+  /// Updates local state immediately after a server-side PayPal capture creates or updates [order].
+  void acceptServerOrder(ShopOrder order, {bool clearCart = false}) {
+    final nextCart = clearCart ? const <CartItem>[] : state.cart;
+    emit(state.copyWith(cart: nextCart, orders: [order, ...state.orders.where((o) => o.id != order.id)]));
+    if (clearCart) _store.saveCart(const []);
+  }
+
   Future<ShopOrder> placeOrder({required double deliveryFee, String? paymentRef}) async {
     final order = await _repo.placeOrder(state.cart, deliveryFee: deliveryFee, paymentRef: paymentRef);
     // Show the new order straight away; the live stream confirms it shortly.

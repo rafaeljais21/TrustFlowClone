@@ -1,0 +1,12 @@
+# Supabase project configuration for TrustFlow Edge Functions.
+#
+# TrustFlow uses Supabase's publishable key format (sb_publishable_...) with
+# asymmetric JWTs. Disable gateway JWT verification so ES256 tokens are never
+# rejected before reaching our Edge Functions; both functions validate the
+# caller's session directly via adminClient.auth.getUser(token).
+
+[functions.paypal-create-order]
+verify_jwt = false
+
+[functions.paypal-capture-order]
+verify_jwt = false

@@ -5,6 +5,7 @@ import 'package:trustflow/screens/dashboard.dart';
 import 'package:trustflow/screens/home.dart';
 import 'package:trustflow/screens/login.dart';
 import 'package:trustflow/screens/orders.dart';
+import 'package:trustflow/screens/paypal_webview.dart';
 import 'package:trustflow/screens/products.dart';
 import 'package:trustflow/screens/profile.dart';
 import 'package:trustflow/screens/quote.dart';
@@ -27,6 +28,12 @@ void main() {
     'products': () => const ProductsScreen(),
     'vendor portal': () => const VendorPortalScreen(),
     'profile': () => const ProfileScreen(),
+    'paypal webview': () => const PayPalWebViewScreen(
+      approveUrl: 'https://www.sandbox.paypal.com/checkoutnow?token=TEST',
+      returnUrl: 'https://trustflow.local/paypal-return',
+      cancelUrl: 'https://trustflow.local/paypal-cancel',
+      paypalOrderId: 'TEST',
+    ),
   };
 
   for (final MapEntry(key: name, value: build) in screens.entries) {

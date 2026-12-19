@@ -34,6 +34,9 @@ abstract class AuthRepository {
   Future<void> signOut();
 
   Future<void> setProPlan(bool pro);
+
+  /// Reloads the signed-in profile from the server.
+  Future<UserProfile?> refreshProfile() => restoreSession();
 }
 
 /// Shop data. The watch* streams emit the current rows straight away and again

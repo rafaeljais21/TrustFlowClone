@@ -34,30 +34,58 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   Future<void> _pay(double total) async {
     final shop = context.read<ShopCubit>();
+    final cart = shop.state.cart;
     final fee = _fulfilment.delivery ? _deliveryFee : 0.0;
     setState(() => _paying = true);
 
     String? reference;
+    ShopOrder? serverOrder;
     if (_method == 'paypal') {
-      final result = await paymentService.pay(amount: total, description: 'TrustFlow order');
+      final PaymentResult result;
+      try {
+        result = await paymentService.payForCart(context: context, items: cart, deliveryFee: fee);
+      } on AppException catch (e) {
+        if (mounted) {
+          setState(() => _paying = false);
+          showSnack(context, e.message);
+        }
+        return;
+      } catch (_) {
+        if (mounted) {
+          setState(() => _paying = false);
+          showSnack(context, 'Could not connect to PayPal. Nothing was charged.');
+        }
+        return;
+      }
       if (!mounted) return;
       if (!result.success) {
         setState(() => _paying = false);
-        showSnack(context, 'PayPal payment did not go through. Nothing was charged.');
+        showSnack(
+          context,
+          result.cancelled
+              ? 'PayPal checkout cancelled. Nothing was charged.'
+              : 'PayPal payment did not go through. Nothing was charged.',
+        );
         return;
       }
       reference = result.reference;
+      serverOrder = result.order;
     }
 
     final ShopOrder order;
-    try {
-      order = await shop.placeOrder(deliveryFee: fee, paymentRef: reference);
-    } on AppException catch (e) {
-      if (mounted) {
-        setState(() => _paying = false);
-        showSnack(context, e.message);
+    if (serverOrder != null) {
+      shop.acceptServerOrder(serverOrder, clearCart: true);
+      order = serverOrder;
+    } else {
+      try {
+        order = await shop.placeOrder(deliveryFee: fee, paymentRef: reference);
+      } on AppException catch (e) {
+        if (mounted) {
+          setState(() => _paying = false);
+          showSnack(context, e.message);
+        }
+        return;
       }
-      return;
     }
     if (!mounted) return;
     setState(() => _paying = false);
@@ -66,9 +94,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         icon: Icon(Icons.check_circle, color: Theme.of(context).colorScheme.primary, size: 40),
-        title: Text(order.paymentRef != null ? 'Payment sent' : 'Order placed'),
+        title: Text(
+          order.paid
+              ? 'Payment confirmed'
+              : order.paymentRef != null
+              ? 'Payment sent'
+              : 'Order placed',
+        ),
         content: Text(
-          order.paymentRef != null
+          order.paid
+              ? 'Order #${order.id} is paid (${order.paymentRef}) and verified. Your e-receipt is ready.'
+              : order.paymentRef != null
               ? 'Order #${order.id} is placed and your payment (${order.paymentRef}) is on its way. '
                     'The shop confirms it in its PayPal account, then issues your e-receipt.'
               : 'Order #${order.id} is placed. Pay at the shop when you collect it.',

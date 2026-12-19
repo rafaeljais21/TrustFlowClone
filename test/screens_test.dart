@@ -16,6 +16,7 @@ import 'package:trustflow/screens/login.dart';
 import 'package:trustflow/screens/map.dart';
 import 'package:trustflow/screens/order_detail.dart';
 import 'package:trustflow/screens/orders.dart';
+import 'package:trustflow/screens/paypal_webview.dart';
 import 'package:trustflow/screens/products.dart';
 import 'package:trustflow/screens/profile.dart';
 import 'package:trustflow/screens/quote.dart';
@@ -436,4 +437,113 @@ void main() {
       }
     });
   });
+
+  group('PayPal integration', () {
+    testWidgets('customer can pay an unpaid quote order with PayPal', (tester) async {
+      final shop = _demoShop();
+      final quote = await shop.requestQuote(productId: 'p-flyer', qty: 100, lamination: false);
+      await tester.pump();
+
+      await pumpScreen(tester, OrderDetailScreen(orderId: quote.id), shop: shop);
+      await tester.tap(find.text('Pay RM 43.00 with PayPal'));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(shop.state.orders.firstWhere((o) => o.id == quote.id).paid, isTrue);
+    });
+
+    testWidgets('server-confirmed PayPal checkout marks order paid immediately', (tester) async {
+      final prev = paymentService;
+      addTearDown(() => paymentService = prev);
+      paymentService = _FakeServerPaymentService(
+        result: PaymentResult(
+          success: true,
+          reference: 'CAP-998877',
+          order: ShopOrder(
+            id: 'TF-0900',
+            title: 'Wedding card A6 × 200',
+            customer: 'Harrish Govind',
+            stage: OrderStage.pending,
+            subtotal: 340,
+            note: 'Paid via PayPal · verified',
+            paid: true,
+            paymentRef: 'CAP-998877',
+            paidAt: DateTime(2026, 12, 19),
+            created: DateTime(2026, 12, 19),
+          ),
+        ),
+      );
+
+      final shop = _shopWithCart();
+      await pumpScreen(tester, const CheckoutScreen(), shop: shop);
+      await tester.tap(find.text('Pay RM 340.00 with PayPal'));
+      await tester.pumpAndSettle();
+      expect(find.text('Payment confirmed'), findsOneWidget);
+      expect(shop.state.cart, isEmpty);
+      expect(shop.state.orders.first.id, 'TF-0900');
+      expect(shop.state.orders.first.paid, isTrue);
+      expect(shop.state.orders.first.paymentRef, 'CAP-998877');
+    });
+
+    testWidgets('cancelling PayPal checkout keeps the cart and charges nothing', (tester) async {
+      final prev = paymentService;
+      addTearDown(() => paymentService = prev);
+      paymentService = const _FakeServerPaymentService(
+        result: PaymentResult(success: false, reference: '', cancelled: true),
+      );
+
+      final shop = _shopWithCart();
+      await pumpScreen(tester, const CheckoutScreen(), shop: shop);
+      await tester.tap(find.text('Pay RM 340.00 with PayPal'));
+      await tester.pumpAndSettle();
+      expect(find.text('PayPal checkout cancelled. Nothing was charged.'), findsOneWidget);
+      expect(shop.state.cart, hasLength(1));
+    });
+
+    testWidgets('Shop Pro upgrade triggers PayPal flow', (tester) async {
+      await pumpScreen(tester, const ProfileScreen());
+      await tester.tap(find.text('Shop Pro'));
+      await tester.pumpAndSettle();
+      expect(find.text('Upgrade to Shop Pro'), findsOneWidget);
+      await tester.tap(find.text('Subscribe'));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('You are on Shop Pro'), findsOneWidget);
+    });
+
+    testWidgets('PayPalWebViewScreen builds cleanly in test mode', (tester) async {
+      await pumpScreen(
+        tester,
+        const PayPalWebViewScreen(
+          approveUrl: 'https://www.sandbox.paypal.com/checkoutnow?token=TEST',
+          returnUrl: 'https://trustflow.local/paypal-return',
+          cancelUrl: 'https://trustflow.local/paypal-cancel',
+          paypalOrderId: 'TEST',
+        ),
+      );
+      expect(find.text('PayPal Checkout'), findsOneWidget);
+      expect(find.text('Secured by PayPal'), findsOneWidget);
+    });
+  });
+}
+
+class _FakeServerPaymentService implements PaymentService {
+  const _FakeServerPaymentService({required this.result});
+
+  final PaymentResult result;
+
+  @override
+  Future<PaymentResult> pay({required double amount, required String description}) async => result;
+
+  @override
+  Future<PaymentResult> payForCart({
+    required BuildContext context,
+    required List<CartItem> items,
+    required double deliveryFee,
+  }) async => result;
+
+  @override
+  Future<PaymentResult> payForExistingOrder({required BuildContext context, required ShopOrder order}) async => result;
+
+  @override
+  Future<PaymentResult> payForProPlan({required BuildContext context}) async => result;
 }

@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../data/repository.dart';
 import '../l10n.dart';
 import '../models.dart';
 import '../pdf_documents.dart';
+import '../services.dart';
 import '../state/app_cubit.dart';
 import '../state/shop_cubit.dart';
+import '../theme.dart';
 import '../trust.dart';
 import '../widgets.dart';
 import 'ai_check.dart';
@@ -302,7 +305,18 @@ class _CustomerNext extends StatelessWidget {
   Widget build(BuildContext context) {
     final o = order;
     final step = customerNextStep(o);
+    final canPayOnline = !o.paid && o.paymentRef == null && o.stage != OrderStage.done;
     if (step == null) {
+      if (canPayOnline) {
+        return NextStepCard(
+          step: NextStep(
+            'Pay with PayPal',
+            'Pay ${rm(o.total)} online now so your payment is verified and your e-receipt is issued automatically.',
+          ),
+          tone: Tone.warning,
+          button: _PayOrderButton(order: o),
+        );
+      }
       return NoticeBar(
         text: o.stage == OrderStage.done
             ? 'Collected. Your e-receipt is below and carries a verification QR.'
@@ -314,24 +328,36 @@ class _CustomerNext extends StatelessWidget {
     if (o.needsApproval) {
       return NextStepCard(
         step: step,
-        button: ActionBuilder(
-          action: () => context.read<ShopCubit>().approveArtwork(o.id),
-          done: 'Artwork approved. The shop will start printing.',
-          builder: (context, onPressed) => FilledButton.icon(
-            onPressed: onPressed,
-            icon: const Icon(Icons.check_circle),
-            label: const Text('Approve artwork'),
-          ),
+        button: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ActionBuilder(
+              action: () => context.read<ShopCubit>().approveArtwork(o.id),
+              done: 'Artwork approved. The shop will start printing.',
+              builder: (context, onPressed) => FilledButton.icon(
+                onPressed: onPressed,
+                icon: const Icon(Icons.check_circle),
+                label: const Text('Approve artwork'),
+              ),
+            ),
+            if (canPayOnline) ...[const SizedBox(height: 8), _PayOrderButton(order: o)],
+          ],
         ),
       );
     }
     return NextStepCard(
       step: step,
       tone: Tone.success,
-      button: FilledButton.icon(
-        onPressed: () => showPickupQr(context, o),
-        icon: const Icon(Icons.qr_code_2),
-        label: const Text('Show pickup QR'),
+      button: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (canPayOnline) ...[_PayOrderButton(order: o), const SizedBox(height: 8)],
+          FilledButton.icon(
+            onPressed: () => showPickupQr(context, o),
+            icon: const Icon(Icons.qr_code_2),
+            label: const Text('Show pickup QR'),
+          ),
+        ],
       ),
     );
   }
@@ -427,6 +453,64 @@ class _OwnerNext extends StatelessWidget {
     }
     return NextStepCard(step: step, button: button, tone: tone);
   }
+}
+
+class _PayOrderButton extends StatefulWidget {
+  const _PayOrderButton({required this.order});
+
+  final ShopOrder order;
+
+  @override
+  State<_PayOrderButton> createState() => _PayOrderButtonState();
+}
+
+class _PayOrderButtonState extends State<_PayOrderButton> {
+  bool _busy = false;
+
+  Future<void> _pay() async {
+    setState(() => _busy = true);
+    final shop = context.read<ShopCubit>();
+    try {
+      final result = await paymentService.payForExistingOrder(context: context, order: widget.order);
+      if (!mounted) return;
+      if (!result.success) {
+        showSnack(
+          context,
+          result.cancelled
+              ? 'PayPal checkout cancelled. Nothing was charged.'
+              : 'PayPal payment did not go through. Nothing was charged.',
+        );
+        return;
+      }
+      if (result.order != null) {
+        shop.acceptServerOrder(result.order!);
+        showSnack(context, 'Payment confirmed (${result.reference}). Your e-receipt is ready.');
+      } else {
+        await shop.markPaid(widget.order.id);
+        if (mounted) showSnack(context, 'Payment recorded (${result.reference}).');
+      }
+    } on AppException catch (e) {
+      if (mounted) showSnack(context, e.message);
+    } catch (_) {
+      if (mounted) showSnack(context, 'Could not connect to PayPal. Nothing was charged.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FilledButton.icon(
+    style: FilledButton.styleFrom(backgroundColor: kPayPalYellow, foregroundColor: Colors.black),
+    onPressed: _busy ? null : _pay,
+    icon: _busy
+        ? const SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black),
+          )
+        : const Icon(Icons.credit_card),
+    label: Text(_busy ? 'Connecting to PayPal…' : 'Pay ${rm(widget.order.total)} with PayPal'),
+  );
 }
 
 /// Staff scan the customer's pickup QR with the camera. Test codes (this

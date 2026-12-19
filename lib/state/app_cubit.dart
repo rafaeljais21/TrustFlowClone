@@ -114,6 +114,12 @@ class AppCubit extends Cubit<AppState> {
     if (p != null) emit(state.withProfile(state.status, p.copyWith(proPlan: value)));
   }
 
+  /// Reloads the signed-in profile after server-side changes such as Shop Pro payment.
+  Future<void> refreshProfile() async {
+    final profile = await _auth.refreshProfile();
+    if (profile != null) emit(state.withProfile(AuthStatus.signedIn, profile));
+  }
+
   void setDarkMode(bool value) {
     emit(state.copyWith(darkMode: value));
     _store.setBool(Prefs.darkMode, value);
